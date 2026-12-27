@@ -1,5 +1,5 @@
 extends Node
-## FFBot ACT 1.0: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+## FFBot ACT 1.1: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
 ## FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody
 ## READ ONLY: it never changes the game, the fights or the save files, and it sends nothing over the network.
 ## Every number shown by the game goes through the damage_display node: it is read when it appears and grouped by action.
@@ -11,6 +11,15 @@ const EATS := ["Cook", "Poach"]
 const UNITS := {"k": 1e3, "M": 1e6, "B": 1e9, "t": 1e12, "qd": 1e15, "qn": 1e18}
 const PROCS := ["Unsung Hero", "Twisted Hero", "Sacrifice", "Affinity", "Mist Sanctum", "Supportive", "Synergist", "Rescue", "Comeback"]
 var procs := {}
+var walls := {}
+var raises := {}
+var boosts := {}
+var wall_was := {}
+var stat_was := {}
+var boost := {}
+var rest_turn := -1
+var boost_turn := -1
+var proc_at := -1e9
 var out_dir := ""
 var tt = null
 var display = null
@@ -18,6 +27,7 @@ var group = null
 var events := []
 var next_id := 1
 var prev_hp := {}
+var was_fighting := false
 var taken := {}
 const ON_FOES := ["paralysis", "petrify", "sleep", "stop", "oil"]
 var dot_dmg := {}
@@ -64,6 +74,7 @@ func _process(delta: float) -> void:
 	_watch_label()
 	_watch_dots()
 	_watch_status()
+	_watch_team()
 	_watch_hp()
 	if group != null and Time.get_ticks_msec() / 1000.0 - group.at > IDLE:
 		_close()
@@ -136,12 +147,55 @@ func _watch_hp() -> void:
 				"weak": false, "wk": [], "el": "", "ko": 1, "lb": false, "types": {"o": float(prev_hp[s])}, "eat": true})
 		elif group != null and prev_hp.get(s, 0.0) > 0 and float(hp) <= 0 and (s >= 100) != group.foe and _present(tb, s):
 			group.ko += 1
+		if fighting and was_fighting and s < 100 and prev_hp.get(s, 1.0) <= 0 and float(hp) > 0 and _present(tb, s):
+			_add(raises, _author(), 1)
 		if fighting and s < 100 and _present(tb, s):
 			var lost: float = float(prev_hp.get(s, 0.0)) - maxf(float(hp), 0.0)
 			if lost > 0.0:
 				var who := _name(tb, s)
 				taken[who] = float(taken.get(who, 0.0)) + lost
 		prev_hp[s] = float(hp)
+	was_fighting = fighting
+
+func _add(to: Dictionary, who: String, n: int) -> void:
+	to[who] = int(to.get(who, 0)) + n
+
+func _boosted(who: String) -> void:
+	if who != "" and _turn() != rest_turn and _turn() != boost_turn:
+		boost_turn = _turn()
+		boost = {"who": who, "at": Time.get_ticks_msec() / 1000.0}
+
+func _watch_team() -> void:
+	var tb = tt.get("table")
+	if tb == null or tb.get("battle_ongoing") != true:
+		wall_was.clear()
+		stat_was.clear()
+		boost = {}
+		rest_turn = _turn()
+		return
+	var wall = tb.get("wall")
+	var al = tb.get("actorlist_ready")
+	var who := _author() if _turn() != rest_turn else ""
+	var now := Time.get_ticks_msec() / 1000.0
+	for s in PLAYERS:
+		var a = al.get(s) if al is Dictionary and _present(tb, s) else null
+		if not (a is Dictionary):
+			continue
+		var w = wall.get(s) if wall is Dictionary else null
+		var n := int(w.get("amount", 0)) if w is Dictionary else 0
+		if n > int(wall_was.get(s, 0)) and (s != actor or who == ""):
+			_add(walls, who, n - int(wall_was.get(s, 0)))
+		wall_was[s] = n
+		var sum := 0.0
+		for k in ["atk", "mag", "spi"]:
+			sum += float(a.get(k, 0))
+		if sum > float(stat_was.get(s, sum)) and s != actor:
+			_boosted(who)
+		stat_was[s] = sum
+	if not boost.is_empty() and now - boost.at > 0.3:
+		if absf(proc_at - boost.at) > 0.3:
+			_add(boosts, boost.who, 1)
+		boost = {}
 func _author() -> String:
 	return _name(tt.get("table"), actor) if actor > 0 and actor < 100 and int(prev_turns.get(actor, 0)) > 0 else ""
 func _watch_dots() -> void:
@@ -190,6 +244,8 @@ func _watch_status() -> void:
 				on.erase(k)
 			elif not on.has(k) or v > on[k].now:
 				on[k] = {"who": _author(), "max": v, "now": v}
+				if k == "haste" and s != actor:
+					_boosted(_author())
 			else:
 				on[k].now = v
 		marks[s] = on
@@ -287,6 +343,7 @@ func _proc(label: String, pos: Vector2) -> void:
 			best = s
 	if best == 0 or best >= 100:
 		return
+	proc_at = Time.get_ticks_msec() / 1000.0
 	var who := _name(tb, best)
 	if not procs.has(who):
 		procs[who] = {}
@@ -355,7 +412,7 @@ func _write() -> void:
 	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"t": Time.get_unix_time_from_system(), "floor": _floor(), "events": events, "taken": taken, "dots": dot_dmg, "on": _active(), "eats": true, "procs": procs}))
+	f.store_string(JSON.stringify({"t": Time.get_unix_time_from_system(), "floor": _floor(), "events": events, "taken": taken, "dots": dot_dmg, "on": _active(), "eats": true, "procs": procs, "walls": walls, "raises": raises, "boosts": boosts}))
 	f.close()
 	if DirAccess.rename_absolute(path + ".tmp", path) != OK:
 		DirAccess.remove_absolute(path)

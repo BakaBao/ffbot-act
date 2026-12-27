@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- FFBot ACT 1.0: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+<!-- FFBot ACT 1.1: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
 FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody -->
 <html lang="en"><head><meta charset="utf-8"><title>FFBot ACT</title>
 <style>
@@ -55,11 +55,23 @@ header{ position:relative; display:flex; align-items:center; gap:12px; height:38
 .one #act{ width:320px; } .one header{ flex-wrap:wrap; height:68px; gap:0 10px; align-content:flex-start; } .one #where,.one #clock,.one #party{ line-height:36px; } .one #party{ margin-left:auto; }
 .one #note,.one #graph,.one #mix{ order:9; flex:0 0 100%; height:26px; line-height:26px; text-align:left; justify-content:flex-start; font-size:17px; } .one #act.hl #note{ font-size:17px; }
 .one .r{ width:296px; } .one #report{ grid-template-columns:296px; } .one #report.tot{ grid-template-columns:145px 145px; gap:6px; } .one #report.tot div{ padding-left:10px; } .one #report.tot img{ display:none; }
+.mini #act{ position:relative; width:424px; min-height:364px; padding:5px 10px 8px; } .mini header{ height:54px; gap:0 9px; } .mini #where,.mini #clock,.mini #party{ line-height:28px; } .mini #where{ font-size:17px; } .mini #clock,.mini #party{ font-size:19px; } .mini #act.sum #clock{ font-size:15px; }
+.mini #note,.mini #graph,.mini #mix{ height:22px; line-height:22px; font-size:15px; } .mini #act.hl #note{ font-size:15px; } .mini #graph svg{ height:20px; }
+.mini #rows,.mini .r{ width:284px; } .mini .r{ height:25px; } .mini .r img{ top:-2px; } .mini .r p{ line-height:25px; padding-left:calc(38px + var(--strip)); padding-right:5px; gap:5px; }
+.mini .r .n{ font-size:16px; } .mini .r .v{ font-size:17px; } .mini .r .v small{ width:32px; font-size:13px; } .mini .r.sum .v small{ width:46px; } .mini .r em{ font-size:14px; } .mini .r u{ height:3px; }
+.mini .r.ko em{ line-height:17px; font-size:13px; } .mini .r .sup{ margin:3px 0; font:700 14px/17px var(--font); } .mini .r .c b{ height:17px; font:700 13px/17px var(--font); } .mini .r .c svg{ width:13px; height:13px; }
+.mini #report{ grid-template-columns:199px 199px; gap:6px; } .mini #report div{ height:93px; padding:15px 8px 0 46px; } .mini #report img{ left:9px; top:17px; width:32px; height:32px; } .mini #report p{ font-size:13px; } .mini #report b{ font-size:18px; } .mini #report span{ font-size:14px; line-height:17px; white-space:normal; }
+.mini #report.tot{ grid-template-columns:repeat(3,130px); gap:6px 7px; } .mini #report.tot div{ padding:12px 6px 0 14px; } .mini #report.tot p{ font-size:12px; letter-spacing:.03em; } .mini #report.tot b{ font-size:20px; } .mini #report.tot span{ font-size:13px; white-space:nowrap; }
+#key{ display:none; position:absolute; right:8px; top:59px; width:114px; font:600 14px/17px var(--font); white-space:nowrap; } .mini #key{ display:block; } .mini #report:not([hidden])+#key{ display:none; }
+#key p{ margin:0; display:flex; align-items:center; gap:7px; } #key .t{ font-size:12px; line-height:14px; letter-spacing:.1em; color:var(--accent); } #key p+.t{ margin-top:6px; } #key hr{ margin:0; height:6px; border:0; } #key b{ margin-left:auto; font-weight:700; }
+#key i{ flex:none; width:12px; height:12px; border-radius:2px; background:var(--k); } #key .l{ height:4px; } #key em{ flex:none; min-width:12px; font-style:normal; font-weight:700; color:var(--k); } #key svg{ flex:none; box-sizing:border-box; width:15px; height:15px; padding:1px; border-radius:2px; background:rgba(8,6,8,.72); fill:var(--k); }
+#key div{ display:grid; grid-template-columns:auto auto; justify-content:space-between; gap:0 2px; } #key div p{ gap:3px; font:600 11.5px/17px 'Bahnschrift','Segoe UI',sans-serif; overflow:hidden; } /* always a narrow font: the name must fit whatever the chosen one */
 </style><style id="theme"></style><style id="custom"></style></head><body>
 <section id="act" hidden>
   <header><span id="where"></span><span id="clock"></span><span id="graph"><svg preserveAspectRatio="none"><path id="area" fill="var(--row)"/><path id="line" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></span><span id="mix" hidden></span><span id="note"></span><span id="party"></span></header>
   <div id="rows"></div>
   <div id="report" hidden></div>
+  <div id="key"></div>
 </section>
 <script src="ffbot-elements.js"></script>
 <script>
@@ -296,7 +308,7 @@ function mix(l,extra=0){
   for(const w of l){ all+=w.dmg; for(const k in s) s[k]+=w[k]||0 }
   return modDots&&all?[s.p/all,s.m/all,s.dot/all]:null
 }
-const one=()=>document.body.classList.contains('one'), pos=(i)=>one()?`translate(0,${i*39}px)`:`translate(${i<MAX/2?0:312}px,${(i%(MAX/2))*39}px)`
+const one=()=>document.body.classList.contains('one'), mini=()=>document.body.classList.contains('mini'), lines=()=>mini()?11:MAX, pitch=()=>mini()?27:39, pos=(i)=>one()?`translate(0,${i*pitch()}px)`:`translate(${i<MAX/2?0:312}px,${(i%(MAX/2))*39}px)`
 const TILES=[['TOP DAMAGE','--dps',(t,l)=>[l.part,(x)=>`${Math.round(100*x.part)}% per floor · ${short(x.dmg)}`]],['TOP HEALER','--heal',(t,l)=>[l.heal,(x)=>`${short(x.heal)} HP restored`]],
   ['TOOK THE MOST','--tank',(t,l)=>[l.taken,(x)=>`${short(x.taken)} HP lost`]],['MOST KOs','--dot',(t,l)=>[l.ko,(x)=>`${x.ko} ${x.ko>1?'enemies':'enemy'} finished`]]]
 function tiles(r){
@@ -361,8 +373,8 @@ function draw(now){
   list.sort((a,b)=>hurtView?b.taken-a.taken:b.part-a.part||b.heal-a.heal)
   if(hurtView) while(list.length&&!list.at(-1).taken) list.pop()
   const max=Math.max(1e-9,...list.map((x)=>x.part)), maxH=Math.max(1,...list.map((x)=>x.heal)), per=whole?1:secs, seen=new Set()
-  $('rows').style.height=Math.min(list.length,one()?MAX:MAX/2)*39+'px'
-  list.slice(0,MAX).forEach((x,i)=>{
+  $('rows').style.height=Math.min(list.length,one()?lines():MAX/2)*pitch()+'px'
+  list.slice(0,lines()).forEach((x,i)=>{
     const c=cell(x.n), dot=x.n===DOTS, unit=heroes.get(x.n), healer=!hurtView&&!x.dmg, ko=!over&&!whole&&down.has(x.n)
     seen.add(x.n)
     c.e.style.transform=pos(i); c.e.style.opacity=1
@@ -389,8 +401,9 @@ function draw(now){
   $('where').textContent=whole?`${ff} run`:`${ff}  ${floor}${fight.stages?'/'+fight.stages:''}`
   $('clock').textContent=hurtView?'damage taken':tot?'run totals':whole?'avg share per floor':clock(secs); $('act').classList.toggle('sum',whole)
   $('party').innerHTML=hurtView?`${short(sumT)}<small>TAKEN</small>`:whole?`${short(sum)}<small>DMG</small>`:`${short(sum/secs)}<small>DPS</small>`
+  if(mini()) key(mix([...t.who.values()],t.dots))
   const star=!over&&!whole&&hot&&now-hot.at<HOT?hot:null
-  const team3=!over&&!star&&(whole||secs%15>=10)&&!hurtView?mix([...t.who.values()],t.dots):null
+  const team3=!mini()&&!over&&!star&&(whole||secs%15>=10)&&!hurtView?mix([...t.who.values()],t.dots):null
   $('mix').hidden=!team3||whole; if(team3) $('mix').innerHTML=['p PHYS','m MAG','d DOT'].map((k,j)=>`<span><i class="${k[0]}"></i>${k.slice(2)} ${Math.round(100*team3[j])}%</span>`).join('')
   $('graph').hidden=over||whole||!!star||!!team3; $('note').hidden=!(over||whole||star); $('act').classList.toggle('hl',!!star)
   if(star){ if(star!==shownHot){ shownHot=star; const e=star.e, b=document.createElement('b'), put=(t,c='')=>{ const i=document.createElement('i'); i.textContent=t; i.className=c; $('note').append(i) }
@@ -398,6 +411,18 @@ function draw(now){
   else shownHot=null
   if(over||whole){ const b=t.best; $('note').innerHTML=''; if(b&&!hurtView){ $('note').append(whole?'Best hit ':fight.result+' · '); const s=document.createElement('b'); s.textContent=`${b.who} ${b.skill} ${short(b.total)}`; $('note').append(s) } }
   else if(!star&&!team3) graph(now)
+}
+const LABEL={ Burn:'Burn', Poison:'Poison', Freeze:'Freeze', paralysis:'Paralysis', petrify:'Petrify', sleep:'Sleep', haste:'Haste', stop:'Stop', oil:'Oil' }
+function key(m){
+  const box=$('key')
+  if(!box.firstChild){
+    const row=(k,mark,text,id='')=>`<p style="--k:${k}">${mark}${text}${id&&`<b id="${id}"></b>`}</p>`, title=(x)=>`<p class="t">${x}</p>`, line='<i class="l"></i>'
+    box.innerHTML=title('ROLE')+row('var(--dps)','<i></i>','Damage')+row('var(--tank)','<i></i>','Tank')+row('var(--heal)','<i></i>','Healer')
+      +title('TEAM DAMAGE')+row('var(--phy)',line,'Physical','kp')+row('var(--mag)',line,'Magic','km')+row('var(--tic)',line,'Over time','kd')
+      +'<hr>'+row('var(--good)','<em>+</em>','Healing')+row('var(--bad)','<em>−</em>','Damage taken')
+      +title('EFFECTS')+'<div>'+Object.keys(LABEL).map((k)=>row(MARK[k][0],`<svg viewBox="0 0 16 16"><path d="${MARK[k][1]}"/></svg>`,LABEL[k])).join('')+'</div>'
+  }
+  for(const [j,id] of ['kp','km','kd'].entries()) $(id).textContent=m?Math.round(100*m[j])+'%':''
 }
 function graph(now){
   const a=fight.first||now, n=Math.max(2,Math.ceil((now-a)/GRAPH)+1), v=Array(n).fill(0)
@@ -451,7 +476,7 @@ if(Q.has('demo')){
 </script>
 <script>
 { // look saved by the installer (theme.css), then custom.css for your own rules; read again every 2 s, so OBS follows without a refresh
-  const seen={}, shape=()=>document.body.classList.toggle('one',getComputedStyle(document.documentElement).getPropertyValue('--cols').trim()==='1')
+  const seen={}, shape=()=>{ const c=getComputedStyle(document.documentElement).getPropertyValue('--cols').trim(), b=document.body.classList; b.toggle('one',c!=='2'); b.toggle('mini',c==='3') } // 1: one column, 2: two columns, 3: compact, with the legend
   const link=(f)=>{ const l=document.createElement('link'); l.rel='stylesheet'; l.href=f+'.css'; l.onload=shape; document.getElementById(f).replaceWith(l) } // demo opened in a web browser: no fetch on local files
   const read=async(f)=>{ const r=await fetch(f+'.css',{cache:'no-store'}), t=r.ok?await r.text():''; if(seen[f]!==t){ seen[f]=t; document.getElementById(f).textContent=t; shape() } }
   shape()

@@ -17,7 +17,7 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("FFBot ACT")]
 [assembly: AssemblyCompany("BakaBaoTV")]
 [assembly: AssemblyDescription("Damage meter overlay for FFBot, a game by Elbody")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 public static class Mod
 {
@@ -108,9 +108,9 @@ public class Theme
 {
     public const string File = "theme.css";
     public Color Bg, Text, Accent, Dps, Tank, Heal;
-    public int Alpha, Bar, Radius, Cols; public bool Frame; public string Font;
+    public int Alpha, Bar, Radius, Cols; public bool Frame; public string Font; // Cols: 1 or 2 columns, 3 compact with the legend
     public static readonly double[] Fill = { .42, .85, .18 }; public static readonly int[] Strip = { 4, 0, 6 }; // Bar: 0 tinted, 1 solid, 2 thin
-    public string Size { get { return Cols == 1 ? "320 × 560" : "640 × 287"; } }
+    public string Size { get { return Cols == 1 ? "320 × 560" : Cols == 2 ? "640 × 287" : "424 × 364"; } }
 
     static string Hex(Color c) { return "#" + (c.ToArgb() & 0xFFFFFF).ToString("X6"); }
     static string Rgba(Color c, int pct) { return "rgba(" + c.R + "," + c.G + "," + c.B + "," + (pct >= 100 ? "1" : "." + pct.ToString("00")) + ")"; }
@@ -139,7 +139,7 @@ public class Theme
         }
         t.Text = col("text", t.Text); t.Accent = col("accent", t.Accent); t.Dps = col("dps", t.Dps); t.Tank = col("tank", t.Tank); t.Heal = col("heal", t.Heal);
         int strip = Array.IndexOf(Strip, num("strip", -1, 0, 99)); if (strip >= 0) t.Bar = strip;
-        t.Radius = num("radius", t.Radius, 0, 14); t.Cols = num("cols", t.Cols, 1, 2);
+        t.Radius = num("radius", t.Radius, 0, 14); t.Cols = num("cols", t.Cols, 1, 3);
         if (get("frame") != "") t.Frame = get("frame") != "transparent";
         Match f = Regex.Match(get("font"), "^['\"]([^'\"\\\\<>]+)['\"]"); if (f.Success) t.Font = f.Groups[1].Value;
         return t;
@@ -195,7 +195,7 @@ public class LookForm : AppForm
         if (!fonts.Contains(t.Font)) fonts.Add(t.Font); foreach (var p in presets) if (!fonts.Contains(p.Value.Font)) fonts.Add(p.Value.Font);
 
         Pick(theme, T("Theme", "Thème"), 24, names.ToArray(), delegate { if (theme.SelectedIndex < presets.Count) t = Theme.Parse(presets[theme.SelectedIndex].Value.Css(), null); });
-        Pick(cols, T("Layout", "Disposition"), 64, new object[] { T("One column", "Une colonne"), T("Two columns", "Deux colonnes") }, delegate { t.Cols = cols.SelectedIndex + 1; });
+        Pick(cols, T("Layout", "Disposition"), 64, new object[] { T("One column", "Une colonne"), T("Two columns", "Deux colonnes"), T("Compact, with a legend", "Compacte, avec légende") }, delegate { t.Cols = cols.SelectedIndex + 1; });
         Pick(bar, T("Bars", "Barres"), 104, new object[] { T("Tinted", "Teintées"), T("Solid", "Pleines"), T("Color strip", "Liseré de couleur") }, delegate { t.Bar = bar.SelectedIndex; });
         Pick(font, T("Font", "Police"), 144, fonts.ToArray(), delegate { t.Font = (string)font.SelectedItem; });
 
@@ -242,23 +242,33 @@ public class LookForm : AppForm
     {
         g.ScaleTransform(view.Width / 456f, view.Height / 412f); g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         for (int y = 0; y < 21; y++) for (int x = 0; x < 23; x++) using (var b = new SolidBrush((x + y) % 2 == 0 ? Color.FromArgb(104, 112, 122) : Color.FromArgb(88, 95, 104))) g.FillRectangle(b, x * 20, y * 20, 20, 20);
-        bool one = t.Cols == 1; int w = one ? 320 : 640, top = one ? 74 : 44, h = top + (one ? 6 : 3) * 39 + 6; float k = one ? 1f : 436f / 640;
+        bool mini = t.Cols == 3, one = t.Cols != 2; int w = mini ? 424 : one ? 320 : 640, top = mini ? 59 : one ? 74 : 44, step = mini ? 27 : 39, tall = step - 2, h = mini ? 364 : top + (one ? 6 : 3) * step + 6; float k = one ? 1f : 436f / 640;
         g.TranslateTransform((456 - w * k) / 2, (412 - h * k) / 2); g.ScaleTransform(k, k);
         using (GraphicsPath p = Round(new RectangleF(0, 0, w, h), t.Radius * 1.6f)) using (var b = new SolidBrush(Color.FromArgb(t.Alpha * 255 / 100, t.Bg))) using (var line = new Pen(t.Accent, 2)) { g.FillPath(b, p); if (t.Frame) g.DrawPath(line, p); }
-        using (var big = new Font(t.Font, 19, FontStyle.Bold, GraphicsUnit.Pixel)) using (var small = new Font(t.Font, 15, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var big = new Font(t.Font, mini ? 16 : 19, FontStyle.Bold, GraphicsUnit.Pixel)) using (var small = new Font(t.Font, mini ? 13 : 15, FontStyle.Bold, GraphicsUnit.Pixel))
         {
             Write(g, "FF9  17", big, t.Accent, 12, 14, 0); Write(g, "0:56", big, t.Text, 108, 14, 0); Write(g, "480K dps", big, t.Text, w - 12, 14, 1);
-            if (one) using (var line = new Pen(t.Accent, 2)) g.DrawLines(line, new[] { new PointF(12, 64), new PointF(56, 50), new PointF(98, 55), new PointF(140, 44), new PointF(186, 49), new PointF(230, 41), new PointF(308, 46) });
+            if (one) using (var line = new Pen(t.Accent, 2)) g.DrawLines(line, new[] { new PointF(12, top - 10), new PointF(56, top - 20), new PointF(98, top - 16), new PointF(140, top - 25), new PointF(186, top - 21), new PointF(230, top - 27), new PointF(w - 12, top - 23) });
             string[] n = { "Cactuar", "Moogle", "Tonberry", "Kupo", "Ultros", "Pupurun" }, v = { "136K  29%", "100K  21%", "70K  15%", "46K  10%", "25K  5%", "+36K" }; int[] role = { 0, 0, 1, 2, 0, 2 }; float[] part = { 1, .74f, .51f, .34f, .18f, .3f };
             for (int i = 0; i < 6; i++)
             {
-                float x = one ? 12 : 12 + i / 3 * 312, y = top + (one ? i : i % 3) * 39, rw = one ? 296 : 304; Color c = role[i] == 0 ? t.Dps : role[i] == 1 ? t.Tank : t.Heal;
-                using (GraphicsPath p = Round(new RectangleF(x, y, rw, 37), t.Radius)) using (var row = new SolidBrush(Color.FromArgb(23, t.Text))) using (var fill = new SolidBrush(Color.FromArgb((int)(Theme.Fill[t.Bar] * 255), c))) using (var strip = new SolidBrush(c))
+                float x = one ? 12 : 12 + i / 3 * 312, y = top + (one ? i : i % 3) * step, rw = mini ? 280 : one ? 296 : 304; Color c = role[i] == 0 ? t.Dps : role[i] == 1 ? t.Tank : t.Heal;
+                using (GraphicsPath p = Round(new RectangleF(x, y, rw, tall), t.Radius)) using (var row = new SolidBrush(Color.FromArgb(23, t.Text))) using (var fill = new SolidBrush(Color.FromArgb((int)(Theme.Fill[t.Bar] * 255), c))) using (var strip = new SolidBrush(c))
                 {
-                    g.FillPath(row, p); GraphicsState s = g.Save(); g.SetClip(p, CombineMode.Intersect); g.FillRectangle(fill, x, y, rw * part[i], 37); g.FillRectangle(strip, x, y, Theme.Strip[t.Bar], 37); g.Restore(s);
+                    g.FillPath(row, p); GraphicsState s = g.Save(); g.SetClip(p, CombineMode.Intersect); g.FillRectangle(fill, x, y, rw * part[i], tall); g.FillRectangle(strip, x, y, Theme.Strip[t.Bar], tall); g.Restore(s);
                 }
-                g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(heroes, new RectangleF(x + 3 + Theme.Strip[t.Bar], y + 2, 32, 32), new RectangleF(i * 32, 0, 32, 32), GraphicsUnit.Pixel);
-                Write(g, n[i], big, t.Text, x + 40 + Theme.Strip[t.Bar], y + 8, 0); Write(g, v[i], small, t.Text, x + rw - 7, y + 10, 1);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(heroes, new RectangleF(x + 3 + Theme.Strip[t.Bar], mini ? y : y + 2, 32, mini ? tall : 32), new RectangleF(i * 32, mini ? 2 : 0, 32, mini ? tall : 32), GraphicsUnit.Pixel);
+                Write(g, n[i], big, t.Text, x + 40 + Theme.Strip[t.Bar], mini ? y + 3 : y + 8, 0); Write(g, v[i], small, t.Text, x + rw - 7, mini ? y + 5 : y + 10, 1);
+            }
+            if (mini)
+            {
+                string[] key = { "ROLE", "Damage", "Tank", "Healer", "TEAM DAMAGE", "Physical", "Magic", "Over time" }; Color[] dot = { t.Accent, t.Dps, t.Tank, t.Heal, t.Accent, Color.FromArgb(255, 159, 67), Color.FromArgb(156, 140, 255), Color.FromArgb(61, 220, 132) };
+                for (int i = 0; i < key.Length; i++)
+                {
+                    bool title = i % 4 == 0; int y = top + i * 18 + i / 4 * 8;
+                    if (!title) using (var b = new SolidBrush(dot[i])) g.FillRectangle(b, 302, i < 4 ? y + 2 : y + 6, 12, i < 4 ? 12 : 4);
+                    Write(g, key[i], small, title ? t.Accent : t.Text, title ? 302 : 321, y, 0);
+                }
             }
         }
     }
@@ -309,7 +319,7 @@ public class Setup : AppForm
 
     public Setup()
     {
-        Text = "FFBot ACT 1.0"; ClientSize = new Size(640, 610); StartPosition = FormStartPosition.CenterScreen;
+        Text = "FFBot ACT 1.1"; ClientSize = new Size(640, 610); StartPosition = FormStartPosition.CenterScreen;
 
         Say("FFBot ACT", 16, 40, 20f, Paper, true);
         Say(T("A damage meter for your FFBot stream. It only reads the game: fights, saves and leaderboard are untouched.",

@@ -7,7 +7,7 @@ A damage meter overlay for streamers who run [FFBot](https://elbody.itch.io/ffbo
 ![Three of the six themes](images/hero.webp)
 
 - Live damage, healing and tanking for each viewer, then a summary at the end of the run
-- Your own look: six themes, colors, font, bars, corners, one or two columns
+- Your own look: six themes, colors, font, bars, corners, one column, two columns, or compact with a legend that stays on screen
 - It only reads the game: fights, saves and leaderboard are untouched, and nothing is sent online
 
 ## Install
@@ -21,9 +21,9 @@ A damage meter overlay for streamers who run [FFBot](https://elbody.itch.io/ffbo
 
 Windows may show "Windows protected your PC" because the file has no paid signature: click **More info**, then **Run anyway**. You can compare the file with [SHA256.txt](download/SHA256.txt), or build it yourself (below).
 
-If your antivirus blocks the file, leave it on and use the [manual version](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-1.0-manual.zip), which has no .exe: unzip it next to `FFBot.exe`, then open `ffbot_act\guide.html` for the next steps.
+If your antivirus blocks the file, leave it on and use the [manual version](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-1.1-manual.zip), which has no .exe: unzip it next to `FFBot.exe`, then open `ffbot_act\guide.html` for the next steps.
 
-The full guide, in English and French, opens from the installer. Tested with FFBot 9.33 on Windows. Not tested on Linux yet.
+The full guide, in English and French, opens from the installer. Tested with FFBot 9.36 on Windows. Not tested on Linux yet.
 
 ## En français
 
@@ -31,7 +31,7 @@ Un compteur de dégâts pour les streamers qui lancent [FFBot](https://elbody.it
 
 Télécharge [FFBot-ACT-Setup.exe](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-Setup.exe), choisis ton dossier FFBot, clique sur **Installer**, puis ferme et rouvre FFBot. Dans OBS, ajoute une source **Navigateur** avec le chemin et la taille donnés par l'outil. **Style et couleurs** te laisse choisir un thème, les couleurs, la police et la forme. L'outil est en français si ton Windows l'est, et le tuto complet s'ouvre depuis ses boutons.
 
-Si ton antivirus bloque le fichier, laisse-le allumé et prends la [version manuelle](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-1.0-manual.zip), sans .exe : décompresse-la à côté de `FFBot.exe`, puis ouvre `ffbot_act\guide.html` pour la suite.
+Si ton antivirus bloque le fichier, laisse-le allumé et prends la [version manuelle](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-1.1-manual.zip), sans .exe : décompresse-la à côté de `FFBot.exe`, puis ouvre `ffbot_act\guide.html` pour la suite.
 
 ## What is in this repository
 
