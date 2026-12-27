@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<!-- FFBot ACT 1.0: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody -->
+<html lang="en"><head><meta charset="utf-8"><title>FFBot ACT</title>
+<style>
+:root{--bg:rgba(20,25,34,.88);--text:#F2F5FA;--dim:rgba(242,245,250,.70);--row:rgba(242,245,250,.09);--accent:#5CC8FF;--dps:#D9484F;--tank:#3D7BE0;--heal:#2FA36B;--fill:0.42;--strip:4px;--radius:6px;--frame:transparent;--shadow:0 1px 2px rgba(0,0,0,.9);--good:#A9E6B2;--bad:#FFB3B3;--font:'Bahnschrift','Segoe UI',sans-serif;--cols:1}
+:root{ --phy:#ff9f43; --mag:#9c8cff; --tic:#3ddc84; --dot:#e08a3c; }
+html,body{ margin:0; background:transparent; overflow:hidden; }
+#act{ box-sizing:border-box; width:640px; height:287px; padding:6px 12px 8px; font-family:var(--font); color:var(--text);
+  background:var(--bg); text-shadow:var(--shadow); }
+#act[hidden]{ display:none; }
+header{ position:relative; display:flex; align-items:center; gap:12px; height:38px; }
+#where{ font:700 19px var(--font); letter-spacing:.08em; color:var(--accent); white-space:nowrap; }
+#clock{ font:700 21px var(--font); font-variant-numeric:tabular-nums; }
+#note{ flex:1; min-width:0; text-align:right; font:600 18px var(--font); color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#note b{ color:var(--accent); font-weight:700; }
+#graph{ position:relative; flex:1; height:30px; min-width:0; } #graph[hidden]{ display:none; }
+#graph svg{ position:absolute; inset:0; width:100%; height:100%; }
+#act.hl #note{ color:var(--text); font-size:20px; animation:pop .3s ease-out; } #act.hl #note i{ margin-left:7px; padding:0 6px; border:1px solid var(--accent); font:700 15px var(--font); color:#fff; background:rgba(8,6,8,.72); } #act.hl #note i.ko{ border-color:var(--dps); color:#fff; background:#c62828; }
+@keyframes pop{ from{ opacity:0; transform:translateX(14px); } }
+#party{ font:700 22px var(--font); font-variant-numeric:tabular-nums; white-space:nowrap; } #party small{ margin-left:5px; font:600 15px var(--font); color:var(--dim); }
+#rows{ position:relative; height:235px; }
+.r{ position:absolute; box-sizing:border-box; width:304px; height:37px; overflow:hidden; background:var(--row); transition:transform .45s ease; will-change:transform; }
+.r i{ position:absolute; inset:0; transform-origin:0 50%; background:var(--c); opacity:var(--fill); transition:transform .45s ease; }
+.r img{ position:absolute; left:2px; top:2px; width:32px; height:32px; image-rendering:pixelated; filter:drop-shadow(0 2px 2px rgba(0,0,0,.7)); }
+.r p{ position:absolute; inset:0; margin:0; padding:0 7px 0 40px; display:flex; align-items:center; gap:8px; line-height:37px; }
+.r .n{ flex:1; min-width:0; font-weight:700; font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.r em{ font:700 17px var(--font); color:var(--good); } .r .v{ font-weight:700; white-space:nowrap; font-size:22px; font-variant-numeric:tabular-nums; }
+.r .v small{ display:inline-block; width:38px; text-align:right; font-weight:600; font-size:16px; color:var(--text); opacity:.8; }
+.r em.hit{ color:var(--bad); } .r.h .v{ color:var(--good); } .r.sum .v small{ width:58px; }
+.r u{ position:absolute; left:0; bottom:0; height:5px; width:100%; display:flex; transform-origin:0 50%; transition:transform .45s ease; background:#8d867a; } .r u s{ height:100%; } .r u[hidden]{ display:none; }
+.r .p,#mix .p{ background:var(--phy); } .r .m,#mix .m{ background:var(--mag); } .r .d,#mix .d{ background:var(--tic); }
+.r .c{ display:flex; gap:4px; } .r .c b{ position:relative; display:flex; align-items:center; height:22px; padding:0 3px; background:rgba(8,6,8,.72); font:700 15px/22px var(--font); color:var(--k); }
+.r .c svg{ width:16px; height:16px; fill:var(--k); } .r .c b::after{ content:''; position:absolute; left:0; bottom:0; height:2px; width:calc(100%*var(--v)); background:var(--k); }
+#act.hl #note i.ty-p{ border-color:var(--phy); color:var(--phy); } #act.hl #note i.ty-m{ border-color:var(--mag); color:var(--mag); }
+#mix{ flex:1; min-width:0; display:flex; gap:12px; justify-content:flex-end; font:700 18px var(--font); white-space:nowrap; } #mix[hidden]{ display:none; } #mix i{ display:inline-block; width:12px; height:12px; margin-right:5px; }
+.r.ko i{ opacity:calc(var(--fill)*.3); } .r.ko img{ filter:grayscale(1); opacity:.6; } .r.ko .n,.r.ko .v{ color:var(--dim); } .r.ko em{ padding:0 6px; line-height:22px; font-size:15px; color:#fff; background:#c62828; }
+.r .sup{ display:block; margin:6px 0; padding:0 7px; font:700 17px/23px var(--font); color:#fff; border:1px solid var(--accent); background:rgba(8,6,8,.8); animation:pop .3s ease-out; }
+#act.sum #clock{ font:600 17px var(--font); color:var(--dim); white-space:nowrap; }
+.r.top{ box-shadow:inset 0 0 0 1px var(--accent); } .r.top .n{ color:var(--accent); }
+#report{ display:grid; grid-template-columns:304px 304px; gap:6px 8px; } #report[hidden]{ display:none; }
+#report.tot{ grid-template-columns:repeat(3,200px); }
+#report div{ position:relative; box-sizing:border-box; height:74px; padding:7px 10px 0 82px; overflow:hidden; background:var(--row); border-left:3px solid var(--c); }
+#report img{ position:absolute; left:8px; top:5px; width:64px; height:64px; image-rendering:pixelated; filter:drop-shadow(0 2px 2px rgba(0,0,0,.7)); }
+#report.tot div{ padding:7px 6px 0 64px; } #report.tot img{ left:6px; top:12px; width:52px; height:52px; } #report.tot p{ letter-spacing:.04em; } #report.tot span{ font-size:16px; }
+#report p{ margin:0; font:700 15px/16px var(--font); letter-spacing:.1em; color:var(--accent); white-space:nowrap; }
+#report b{ display:block; font:700 22px/24px var(--font); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#report span{ display:block; font:600 18px/20px var(--font); color:var(--text); opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#act{ height:auto; border-radius:calc(var(--radius)*1.6); box-shadow:inset 0 0 0 2px var(--frame); }
+#act,#act *{ font-stretch:85%!important; }
+#rows{ height:auto; }
+.r,#report div{ border-radius:var(--radius); } .r::before{ content:''; position:absolute; z-index:1; left:0; top:0; bottom:0; width:var(--strip); background:var(--c); }
+.r img{ left:calc(3px + var(--strip)); } .r p{ padding-left:calc(40px + var(--strip)); }
+#report b{ line-height:25px; } #report span{ line-height:22px; }
+.one #act{ width:320px; } .one header{ flex-wrap:wrap; height:68px; gap:0 10px; align-content:flex-start; } .one #where,.one #clock,.one #party{ line-height:36px; } .one #party{ margin-left:auto; }
+.one #note,.one #graph,.one #mix{ order:9; flex:0 0 100%; height:26px; line-height:26px; text-align:left; justify-content:flex-start; font-size:17px; } .one #act.hl #note{ font-size:17px; }
+.one .r{ width:296px; } .one #report{ grid-template-columns:296px; } .one #report.tot{ grid-template-columns:145px 145px; gap:6px; } .one #report.tot div{ padding-left:10px; } .one #report.tot img{ display:none; }
+</style><style id="theme"></style><style id="custom"></style></head><body>
+<section id="act" hidden>
+  <header><span id="where"></span><span id="clock"></span><span id="graph"><svg preserveAspectRatio="none"><path id="area" fill="var(--row)"/><path id="line" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></span><span id="mix" hidden></span><span id="note"></span><span id="party"></span></header>
+  <div id="rows"></div>
+  <div id="report" hidden></div>
+</section>
+<script src="ffbot-elements.js"></script>
+<script>
+const Q=new URLSearchParams(location.search), LIVE='live/'
+const TANK=new Set("Amarant,Auron,Auron Young,Babus,Balthier,Barbariccia,Barret,Basch,Cait Sith,Chocobo Black,Cid 4,Cid Randell,Cyan,Dangerniel,Domino,Esquie,Exdeath,Firion,Galuf,Ghido,Gladio,Guy,Ingus,Ozma,Quina,Raijin,Rude,Sabin,Shadow,Snow,Squall,Squall Space,Steiner,Thancred,Umaro,Wol,Zack".split(','))
+const HEAL=new Set("Aeris,Bartz,Chocobo,Eiko,Garnet,Hope,Minwu,Ovelia,Porom,Pupu,Rinoa,Rosa,Shana,Solanin".split(','))
+const MAX=12, HOLD=5, GRAPH=5, REPORT=15
+const $=(id)=>document.getElementById(id), slug=(n)=>String(n).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')
+const short=(n)=>{ n=Math.abs(+n||0); for(const [d,u] of [[1e12,'T'],[1e9,'B'],[1e6,'M'],[1e3,'K']]) if(n>=d) return (n/d).toFixed(n/d<10?2:n/d<100?1:0)+u; return String(Math.round(n)) }
+const role=(u)=>{ for(const n of [u,String(u).replace(/ [^ ]+$/,'')]){ if(TANK.has(n)) return 'tank'; if(HEAL.has(n)) return 'heal' } return 'dps' }
+const clock=(s)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`
+
+const DOTS='\u0000dots', KEEP='ffbot-act-run', SNAP='ffbot-act-dps'
+const COUNTS={ walls:0, raises:0, boosts:0, ups:0, downs:0, breaks:0, chips:0, cc:0 }
+const newTally=()=>({ n:{ ...COUNTS }, who:new Map(), dots:0, best:null, floors:new Map(), t0:null })
+const person=(t,n)=>{ let w=t.who.get(n); if(!w) t.who.set(n,w={ dmg:0, heal:0, party:0, taken:0, ko:0 }); return w }
+const part=(t,fl,n,d)=>{ let f=t.floors.get(fl); if(!f) t.floors.set(fl,f=new Map()); f.set(n,(f.get(n)||0)+d) }
+function count(t,e,fl){
+  if(e.foe||!e.total) return
+  const w=person(t,e.who), d=e.kind==='heal'?0:e.total
+  if(d) for(const [k,x] of Object.entries(e.types||{})) if(k==='p'||k==='m'||k==='o') w[k]=(w[k]||0)+x
+  w.dmg+=d; w.ko=(w.ko||0)+(e.ko||0); part(t,fl,e.who,d)
+  if(d&&!e.eat&&(!t.best||d>t.best.total)) t.best=e
+}
+const total=(t)=>[...t.who.values()].reduce((n,w)=>n+w.dmg,t.dots)
+function shares(t){
+  const all=[...t.floors.keys()], o=new Map(), out=new Map()
+  for(const [fl,f] of t.floors){ const sum=[...f.values()].reduce((a,b)=>a+b,0)||1
+    for(const [n,d] of f){ const x=o.get(n)||{ s:0, from:fl, to:fl }; x.s+=d/sum; x.from=Math.min(x.from,fl); x.to=Math.max(x.to,fl); o.set(n,x) } }
+  for(const [n,x] of o) out.set(n,x.s/Math.max(all.filter((f)=>f>=x.from&&f<=x.to).length,Math.min(5,all.length)))
+  return out
+}
+const pack=(t)=>({ n:t.n, who:[...t.who], dots:t.dots, best:t.best, t0:t.t0, floors:[...t.floors].map(([f,m])=>[f,[...m]]) })
+const unpack=(p)=>({ n:{ ...COUNTS, ...p.n }, who:new Map(p.who), dots:p.dots, best:p.best, t0:p.t0||null, floors:new Map(p.floors.map(([f,m])=>[f,new Map(m)])) })
+function save(now){ if(lastId!==null) try{ localStorage.setItem(KEEP,JSON.stringify({ ff:runKey, id:lastId, at:now, run:pack(run) })) }catch{} }
+let gains=[], heals=[], foeUp=-1e9
+function settle(now){
+  gains=gains.filter((g)=>g.d>0&&now-g.at<5)
+  while(heals.length&&now-heals[0].at>=1){
+    const { e, self, at, tallies }=heals.shift(), per=e.total/(e.targets||1), by=new Map()
+    for(const g of gains) if(!self||g.n===e.who) by.set(g.n,(by.get(g.n)||0)+g.d)
+    if(e.foe&&foeUp>=at-3) continue
+    let got=0
+    for(const [n,d] of [...by].sort((a,b)=>b[1]-a[1]).slice(0,e.targets||1)){
+      let left=Math.min(per,d); got+=left
+      for(const g of gains) if(g.n===n&&left>0){ const x=Math.min(left,g.d); g.d-=x; left-=x }
+    }
+    if(got&&!self&&!e.foe) for(const t of tallies){ const w=person(t,e.who); w.heal+=got; if(e.targets>1) w.party+=got }
+  }
+}
+
+let hot=null, acted=[]
+const PAGE=8, HOT=3, TYPE={ p:'PHYS', m:'MAG' }
+let fight=null, run=newTally(), runKey='', lastId=null, lastEv=null, heroes=new Map(), team=[], down=new Set(), prev=null, caster={}, turn=null
+let modTaken=null
+const hurt=(n,d)=>{ for(const t of [fight.tally,run]){ const w=person(t,n); w.taken=(w.taken||0)+d } }
+function takenFrom(now){
+  if(modTaken) for(const n in now){ const was=modTaken[n]||0, d=now[n]>=was?now[n]-was:now[n]; if(d>0) hurt(n,d) }
+  modTaken={ ...now }
+}
+let modDots=null, active=[]
+function dotsFrom(now,stage,at){
+  if(modDots) for(const n in now){ const was=modDots[n]||0, d=now[n]>=was?now[n]-was:now[n]; if(d>0) burn({ tallies:[fight.tally,run], stage },n,d,at) }
+  modDots={ ...now }
+}
+let cooksWas=null, cooking=[], foes={}, dead=[]
+function cookFrom(cooks,st,fl,now){
+  if(cooksWas) for(const n in cooks) for(let i=cooksWas[n]||0;i<cooks[n];i++) cooking.push({ n, at:now, fl, fight })
+  cooksWas={ ...cooks }
+  for(const k of ['100','101','102']){
+    const f=foes[k], hp=+k-100<st.enemyamount?st.hp[k]:0, max=st.actors[k]&&st.actors[k].hp
+    if(f&&f.hp>0&&f.stage===st.stage&&hp<=0) dead.push({ at:now, hp:Math.min(f.hp,Math.floor((f.max||f.hp*3)/3)) })
+    foes[k]={ hp, max, stage:st.stage }
+  }
+  dead=dead.filter((d)=>now-d.at<.8); cooking=cooking.filter((c)=>now-c.at<4)
+  while(cooking.length&&dead.length){
+    const c=cooking.shift(), d=dead.pop(), e={ who:c.n, skill:'Cook', kind:'dmg', total:d.hp, hits:1, targets:1, ko:1, eat:true, types:{ o:d.hp } }
+    count(c.fight.tally,e,c.fl); count(run,e,c.fl); acted.push(c.n); c.fight.marks.push([now,d.hp]); hot={ e, rank:3, at:now, best:false }
+  }
+}
+const SUP={ 'Unsung Hero':9, 'Twisted Hero':10, Sacrifice:15, Affinity:'+8% HP', 'Mist Sanctum':'', Supportive:'', Synergist:'', Rescue:null, Comeback:null }, SUPSHOW=3
+let modProcs=null, badge=new Map()
+function procsFrom(now,at){
+  if(modProcs) for(const n in now) for(const k in now[n]){
+    const was=(modProcs[n]||{})[k]||0, d=now[n][k]>=was?now[n][k]-was:now[n][k]
+    if(!d||!(k in SUP)) continue
+    for(const t of [fight.tally,run]){ const w=person(t,n); w.sup={ ...w.sup, [k]:((w.sup||{})[k]||0)+d } }
+    const v=SUP[k]; badge.set(n,{ at, text:k+(typeof v==='number'?` +${Math.round(100*((1+v/100)**fight.tally.who.get(n).sup[k]-1))}%`:v?' '+v:'') })
+  }
+  modProcs=now
+}
+const supOf=(w)=>Object.entries(w.sup||{}).filter(([k])=>SUP[k]!==null).sort((a,b)=>b[1]-a[1])
+const CC=['paralysis','petrify','sleep','stop']; let ccAt=null
+function ccFrom(st,now){
+  const dt=ccAt===null?0:Math.min(2,now-ccAt), seen=new Set(); ccAt=now
+  if(st&&st.battle_ongoing) for(const a of active) if(CC.includes(a.k)&&a.s>=100&&st.hp[a.s]>0&&!seen.has(a.s)){
+    seen.add(a.s); for(const t of [fight.tally,run]){ t.n.cc+=dt; if(a.who){ const w=person(t,a.who); w.cc=(w.cc||0)+dt } }
+  }
+}
+const HELP=['walls','raises','boosts']; let modHelp={}
+function helpFrom(log){
+  for(const k of HELP) if(log[k]){ const was=modHelp[k]
+    if(was) for(const n in log[k]){ const v=log[k][n], d=v>=(was[n]||0)?v-(was[n]||0):v
+      if(d>0) for(const t of [fight.tally,run]){ t.n[k]+=d; if(n){ const w=person(t,n); w[k]=(w[k]||0)+d } } }
+    modHelp[k]=log[k] }
+}
+let report=null
+function closeRun(now,result){
+  if(run.who.size&&total(run)&&(!report||report.run!==run)) report={ run, fight, ff:runKey, floor:+fight.key.split(' ')[1], stages:fight.stages, ng:fight.ng, result, at:now, end:fight.end||now }
+}
+const newFight=(key,now)=>({ key, t0:now, first:null, end:null, tally:newTally(), marks:[], loss:0, result:'' })
+function start(key,now){
+  const [ff,floor]=key.split(' ')
+  if(runKey!==ff||+floor===1){
+    if(fight&&runKey) closeRun(now-HOLD,fight.result==='WIPE'||!(+fight.key.split(' ')[1]>=fight.stages)?'WIPE':'CLEAR')
+    run=newTally(); runKey=ff
+  } else if(report&&report.run===run) report=null
+  fight=newFight(key,now); prev=null; hot=null; caster={}; turn=null; drops=[]; down=new Set()
+}
+function finish(now,result){
+  if(!fight||fight.end) return
+  fight.end=now; fight.result=result
+  if(result==='WIPE'||+fight.key.split(' ')[1]>=fight.stages) closeRun(now,result)
+}
+function feed(log,st,now,cooks){
+  if(!log) return
+  const key=String(log.floor||'').trim().replace(/\s+/g,' ')
+  if(!fight||fight.key!==key||fight.result==='WIPE'&&/ 1$/.test(key)&&st&&st.battle_ongoing&&!st.game_over_active) start(key,now)
+  if(st) state(st,now,!!log.taken,!!log.dots)
+  if(log.taken) takenFrom(log.taken)
+  const fl=+key.split(' ')[1]
+  if(log.dots) dotsFrom(log.dots,fl,now)
+  active=log.on||[]
+  ccFrom(st,now); helpFrom(log)
+  if(log.procs) procsFrom(log.procs,now)
+  for(const e of log.events||[]) if(lastId===null||e.id>lastId||e.id<lastId-50){
+    const self=e.kind==='heal'&&e.targets===1&&!!lastEv&&!lastEv.foe&&lastEv.kind!=='heal'&&lastEv.who===e.who&&lastEv.skill===e.skill&&lastEv.id===e.id-1
+    lastId=e.id; lastEv=e
+    if(fight.first===null) fight.first=now
+    run.t0??=now
+    if(e.foe&&e.kind==='heal'&&e.targets===1&&st) heals.push({ e, self:false, at:now, tallies:[fight.tally,run] })
+    if(e.foe) continue
+    const before=fight.tally.best, n=fight.marks.length
+    count(fight.tally,e,fl); count(run,e,fl); acted.push(e.who)
+    if(e.kind==='heal'){ if(st) heals.push({ e, self, at:now, tallies:[fight.tally,run] }); else if(!self) for(const t of [fight.tally,run]){ const w=person(t,e.who); w.heal+=e.total; if(e.targets>1) w.party+=e.total } }
+    const rank=e.kind==='heal'?0:e.ko?3:e.lb?2:n>=5&&before&&e.total>before.total?1:0
+    if(rank&&(!hot||now-hot.at>1.2||rank>=hot.rank)) hot={ e, rank, at:now, best:!e.eat&&n>=5&&before&&e.total>before.total }
+    if(e.kind!=='heal'){ fight.marks.push([now,e.total]); explain(e,now) }
+  }
+  if(cooks&&st&&!log.eats) cookFrom(cooks.total||{},st,fl,now)
+  settle(now)
+}
+let drops=[]
+function burn({ tallies, stage },by,x,now){
+  for(const t of tallies){ if(by){ const w=person(t,by); w.dmg+=x; w.dot=(w.dot||0)+x } else t.dots+=x; part(t,stage,by||DOTS,x) }
+  if(fight) fight.marks.push([now,x])
+}
+function dots(s,hp,now){
+  const at={ at:now, tallies:[fight.tally,run], stage:+s.stage }, mixed=[], seen=new Set(), next={}
+  for(const k of ['100','101','102']){
+    if(+k-100>=s.enemyamount) continue
+    const w=prev.dots&&prev.dots[k], i=s.dots&&s.dots[k], was=w&&w.amount>0?w.amount:0, is=i&&i.amount>0?i.amount:0, d=(prev.hp[k]||0)-(hp[k]||0)
+    next[k]=!is?null:!was||is!==was||i.type!==w.type?turn:caster[k]
+    const amt=d>0&&[was,is].find((a)=>a&&d%a===0&&d/a<=3)
+    if(amt){ burn(at,amt===was?caster[k]:turn,d,now); if(amt===was) seen.add(d/was) }
+    else if(d>0&&d<=was&&i&&i.amount===0&&hp[k]===1) burn(at,caster[k],d,now)
+    else if(d>0) mixed.push({ d, was, is, by:caster[k], to:turn })
+    else if(d===0&&was&&is===was&&hp[k]>1) seen.add(0)
+  }
+  caster=next
+  if(!mixed.length) return
+  let d=mixed.reduce((n,m)=>n+m.d,0), ticks=[]
+  if(seen.size===1){ const [n]=seen; for(const m of mixed) if(m.was&&n&&n*m.was<m.d){ burn(at,m.by,n*m.was,now); d-=n*m.was } }
+  else ticks=[mixed.map((m)=>({ by:m.by, a:m.was })),mixed.map((m)=>({ by:m.to, a:m.is }))].map((l)=>l.filter((x)=>x.a)).filter((l)=>l.length)
+  drops.push({ ...at, d, ticks })
+}
+function explain(e,now){
+  drops=drops.filter((p)=>now-p.at<6)
+  const hits=e.hits||1, per=e.total/hits, unit=per>=1e6&&e.total%1e6===0?1e6:per>=1e3?1e3:1, fits=(x)=>x>=e.total&&x<e.total+hits*unit
+  for(let len=1;len<=Math.min(4,drops.length);len++){
+    const found=[]
+    for(let i=0;i+len<=drops.length;i++){
+      const group=drops.slice(i,i+len), d=group.reduce((n,p)=>n+p.d,0)
+      if(fits(d)){ drops.splice(i,len); return }
+      for(const p of group) for(const l of p.ticks) for(let n=1;n<=3;n++) if(fits(d-n*l.reduce((x,y)=>x+y.a,0))) found.push({ i, p, l, n })
+    }
+    if(!found.length) continue
+    if(new Set(found.map((f)=>f.n*f.l.reduce((x,y)=>x+y.a,0))).size===1){ const f=found[0]; for(const { by, a } of f.l) burn(f.p,by,f.n*a,now); drops.splice(f.i,len) }
+    return
+  }
+}
+function state(s,now,counted,dotted){
+  const al=s.actors||{}, hp=s.hp||{}, same=prev&&s.battle_ongoing&&prev.stage===s.stage
+  const live=prev&&prev.battle_ongoing&&prev.stage===s.stage&&(s.battle_ongoing||s.game_over_active), tick=(k,n=1)=>{ fight.tally.n[k]+=n; run.n[k]+=n }
+  team=[]; const names={}, ko=new Set(), acting=[]
+  for(let i=1;i<=Math.min(11,s.playeramount||11);i++) if(al[i]&&al[i].name){
+    const n=names[i]=al[i].name; heroes.set(n,al[i].unit); team.push(n)
+    if(al[i].maxhp>0&&hp[i]<=0) ko.add(n)
+    if(live&&prev.names[i]===n){ if(prev.hp[i]<=0&&hp[i]>0) tick('ups'); else if(prev.hp[i]>0&&hp[i]<=0) tick('downs') }
+    if(!same||prev.names[i]!==n) continue
+    if(!counted&&hp[i]<prev.hp[i]) hurt(n,prev.hp[i]-Math.max(0,hp[i]))
+    if(hp[i]>prev.hp[i]) gains.push({ n, d:hp[i]-prev.hp[i], at:now })
+    if(s.turns&&prev.turns&&s.turns[i]>prev.turns[i]) acting.push(n)
+  }
+  if(same) for(const k of ['100','101','102']) if(+k-100<s.enemyamount&&hp[k]>prev.hp[k]) foeUp=now
+  const shield={}; for(const k of ['100','101','102']) if(+k-100<s.enemyamount&&al[k]){ shield[k]=al[k].staggeramount; const d=live?prev.shield[k]-Math.max(0,shield[k]):0; if(d>0){ tick('chips',d); if(shield[k]<=0) tick('breaks') } }
+  if(s.battle_ongoing) down=ko
+  if(acting.length) turn=acting.length===1?acting[0]:null
+  if(same&&!dotted) dots(s,hp,now)
+  if(prev&&prev.battle_ongoing&&!s.battle_ongoing) finish(now,s.game_over_active?'WIPE':'CLEAR')
+  prev={ hp, names, shield, turns:s.turns, dots:s.dots, stage:s.stage, battle_ongoing:s.battle_ongoing }
+  fight.stages=s.stages; if(!fight.end) fight.ng=s.cycle-1
+}
+
+const cells=new Map(); let shownHot=null
+function cell(id){
+  if(cells.has(id)) return cells.get(id)
+  const e=document.createElement('div'); e.className='r' 
+  e.innerHTML='<i></i><u hidden><s class="p"></s><s class="m"></s><s class="d"></s></u><img alt=""><p><span class="n"></span><span class="c"></span><em></em><span class="v"></span></p>'
+  $('rows').append(e); const c={ e, bar:e.children[0], mix:e.querySelector('u'), on:e.querySelector('.c'), img:e.querySelector('img'), n:e.querySelector('.n'), h:e.querySelector('em'), v:e.querySelector('.v') }; cells.set(id,c)
+  c.img.onerror=()=>{ const m=c.img.src.match(/^(.*\/[^/]+)-[^/-]+\.webp$/); if(m) c.img.src=m[1]+'.webp'; else c.img.style.visibility='hidden' }
+  return c
+}
+const MARK={ Burn:['#ff8a5c','M8 1c1 3 4.500 4.600 4.500 8.600a4.500 4.500 0 0 1-9 0c0-1.800.8-2.800 1.700-3.700.2 1.100.7 1.700 1.400 1.800C6.300 5.200 6.800 3 8 1z'], Poison:['#b6e05a','M8 1.500c2 3.500 4.500 6 4.500 8.700a4.500 4.500 0 0 1-9 0C3.500 7.500 6 5 8 1.500z'],
+  Freeze:['#8fd8ff','M7 1h2v4l3-2 1 1.700L10 6.500V8l3.500 2-1 1.700L9 9.800V15H7V9.800l-3.500 1.900-1-1.700L6 8V6.500L3 4.700 4 3l3 2z'], paralysis:['#ffe066','M9.500 1l-6 8h4l-1 6 6-8h-4z'], petrify:['#d9c3a0','M5 2h6l4 6-4 6H5L1 8z'],
+  sleep:['#b9b4ff','M4 3h8v2l-5 6h5v2H4v-2l5-6H4z'], haste:['#ff9fc4','M2 3l5 5-5 5zM8 3l5 5-5 5z'], stop:['#e8ecf2','M3 3h4v10H3zM9 3h4v10H9z'], oil:['#d0a45c','M8 1.500c2 3.500 4.500 6 4.500 8.700a4.500 4.500 0 0 1-9 0C3.500 7.500 6 5 8 1.500z'] }
+function marks(n){
+  const o=new Map()
+  for(const a of active) if(a.who===n&&MARK[a.k]) o.set(a.k,/^[A-Z]/.test(a.k)?(o.get(a.k)||0)+a.v:Math.max(o.get(a.k)||0,a.v))
+  return [...o].sort((a,b)=>Object.keys(MARK).indexOf(a[0])-Object.keys(MARK).indexOf(b[0])).slice(0,3)
+}
+function mix(l,extra=0){
+  const s={ p:0, m:0, o:0, dot:extra }; let all=extra
+  for(const w of l){ all+=w.dmg; for(const k in s) s[k]+=w[k]||0 }
+  return modDots&&all?[s.p/all,s.m/all,s.dot/all]:null
+}
+const one=()=>document.body.classList.contains('one'), pos=(i)=>one()?`translate(0,${i*39}px)`:`translate(${i<MAX/2?0:312}px,${(i%(MAX/2))*39}px)`
+const TILES=[['TOP DAMAGE','--dps',(t,l)=>[l.part,(x)=>`${Math.round(100*x.part)}% per floor · ${short(x.dmg)}`]],['TOP HEALER','--heal',(t,l)=>[l.heal,(x)=>`${short(x.heal)} HP restored`]],
+  ['TOOK THE MOST','--tank',(t,l)=>[l.taken,(x)=>`${short(x.taken)} HP lost`]],['MOST KOs','--dot',(t,l)=>[l.ko,(x)=>`${x.ko} ${x.ko>1?'enemies':'enemy'} finished`]]]
+function tiles(r){
+  const t=r.run, avg=shares(t), who=[...t.who].map(([n,w])=>({ ...w, n, part:avg.get(n)||0 }))
+  const out=TILES.map(([label,color,f])=>{ const by={}; for(const k of ['part','heal','taken','ko']) by[k]=who.reduce((a,b)=>(b[k]||0)>(a?a[k]:0)?b:a,null)
+    const [x,say]=f(t,by); return [label,color,x&&x.n,x?say(x):''] })
+  out.splice(1,0,['BIGGEST HIT','--accent',t.best&&t.best.who,t.best?`${t.best.skill} · ${short(t.best.total)}`:''])
+  const best=who.map((w)=>({ n:w.n, l:supOf(w) })).map((x)=>({ ...x, c:x.l.reduce((a,b)=>a+b[1],0) })).sort((a,b)=>b.c-a.c)[0]
+  if(best&&best.c) return [...out,['BEST SUPPORT','--accent',best.n,best.l.length>1?`${best.c} team boosts · ${best.l[0][0]}`:`${best.l[0][0]} x${best.c}`]]
+  return [...out,['THE PARTY','--dim',null,`${who.length} heroes · ${t.floors.size} floors`,`${short(total(t))} damage`]]
+}
+const span=(s)=>s<60?`${Math.round(s)}s`:clock(s)
+function totals(t){
+  const who=[...t.who], sup=(w)=>supOf(w).reduce((n,x)=>n+x[1],w.boosts||0), of=(k)=>t.n[k]-who.reduce((n,[,w])=>n+(w[k]||0),0), kos=`${t.n.downs} KO${t.n.downs===1?'':'s'} taken`
+  const box=(label,color,f,extra=0,say=short)=>{ const sum=who.reduce((n,[,w])=>n+(f(w)||0),extra), b=who.reduce((a,x)=>(f(x[1])||0)>(a?f(a[1]):0)?x:a,null)
+    return [label,color,b&&b[0],b?`${Math.round(100*f(b[1])/sum)}% ${b[0]}`:'',say(sum)] }
+  return [box('DAMAGE','--dps',(w)=>w.dmg,t.dots), box('DOTS','--dot',(w)=>w.dot,t.dots), box('HEALING','--heal',(w)=>w.heal),
+    box('DAMAGE TAKEN','--tank',(w)=>w.taken), modHelp.raises&&t.n.raises?box('RAISES','--heal',(w)=>w.raises,of('raises'),String):['RAISES','--heal',null,kos,String(t.n.ups)],
+    modHelp.walls?box('SHIELDS GIVEN','--tank',(w)=>w.walls,of('walls'),String):box('ENEMY KOs','--dps',(w)=>w.ko,0,String),
+    ['SHIELD BREAKS','--accent',null,`${t.n.chips} shield point${t.n.chips===1?'':'s'} off`,String(t.n.breaks)], box('CROWD CONTROL','--mag',(w)=>w.cc,of('cc'),span), box('TEAM BOOSTS','--accent',sup,0,String)]
+}
+let painted=''
+function paint(list,tot){
+  const key=JSON.stringify(list); $('report').classList.toggle('tot',tot)
+  if(painted===key) return
+  painted=key
+  $('report').replaceChildren(...list.map(([label,color,n,more,big])=>{
+    const d=document.createElement('div'), p=document.createElement('p'), b=document.createElement('b'), s=document.createElement('span'), unit=heroes.get(n)
+    d.style.setProperty('--c',`var(${color})`); p.textContent=label; b.textContent=big||n||'–'; s.textContent=more; d.append(p,b,s)
+    if(unit){ const i=new Image(); i.onerror=()=>{ const m=i.src.match(/^(.*\/[^/]+)-[^/-]+\.webp$/); if(m) i.src=m[1]+'.webp'; else i.remove() }; i.src=`ffbot-heroes/${slug(unit)}.webp`; d.append(i) } else d.style.paddingLeft='14px'
+    return d }))
+}
+function snap(now){
+  if(!fight||fight.first===null) return null
+  const secs=Math.max(1,(fight.end||now)-fight.first), sum=total(fight.tally)||1, avg=shares(run), who={}
+  const rank=(l)=>new Map(l.filter((x)=>x[1]>0).sort((a,b)=>b[1]-a[1]).map((x,i)=>[x[0],i+1]))
+  const inFight=rank([...fight.tally.who].map(([n,w])=>[n,w.dmg])), inRun=rank([...avg].filter(([n])=>n!==DOTS))
+  for(const [n,r] of run.who){ const w=fight.tally.who.get(n)||{ dmg:0 }
+    who[n]={ dps:w.dmg/secs, part:w.dmg/sum, rank:inFight.get(n)||0, runPart:avg.get(n)||0, runRank:inRun.get(n)||0, dmg:r.dmg, heal:r.heal, taken:r.taken||0 } }
+  return { at:now, key:fight.key, over:fight.end!==null, who }
+}
+function draw(now){
+  const rep=!!report&&now-report.at>HOLD&&(fight.first===null||fight===report.fight||now-report.at<HOLD+REPORT)
+  if(!fight||!rep&&fight.first===null&&!run.who.size){ $('act').hidden=true; return }
+  $('act').hidden=false; $('report').hidden=!rep; $('rows').hidden=rep
+  if(rep){
+    const tot=Math.floor((now-report.at-HOLD)/PAGE)%2===1
+    paint(tot?totals(report.run):tiles(report),tot); hot=null; $('graph').hidden=true; $('note').hidden=false; $('act').classList.remove('hl'); $('act').classList.add('sum')
+    $('where').textContent=`${report.ff} run over`; $('clock').textContent=`floor ${report.floor}${report.stages?'/'+report.stages:''}`
+    const b=document.createElement('b'); b.textContent=report.result==='CLEAR'?'CLEARED':'WIPE'; $('note').replaceChildren(b,report.ng>=0?` · NG+${report.ng}`:'')
+    $('party').innerHTML=report.run.t0?`${Math.max(1,Math.round((report.end-report.run.t0)/60))}<small>MIN</small>`:''
+    return
+  }
+  const over=fight.end!==null, whole=over&&now-fight.end>HOLD||fight.first===null, t=whole?run:fight.tally
+  const tot=whole&&run.who.size>0&&(+fight.key.split(' ')[1]-(over?0:1))%2===0
+  $('report').hidden=!tot; $('rows').hidden=tot; if(tot) paint(totals(run),true)
+  const secs=Math.max(1,(fight.end||now)-(fight.first||fight.t0)), sum=total(t)||1, avg=whole?shares(t):null
+  const list=[...t.who].map(([n,w])=>({ n, dmg:w.dmg, heal:w.heal, party:w.party, taken:w.taken||0, w })); if(t.dots) list.push({ n:DOTS, dmg:t.dots, heal:0, party:0, taken:0 })
+  const maxT=Math.max(0,...list.map((x)=>x.taken)), sumT=list.reduce((n,x)=>n+x.taken,0), hurtView=!tot&&fight.first===null&&maxT>0
+  for(const x of list) x.part=whole?avg.get(x.n)||0:x.dmg/sum
+  if(!whole) for(const n of team) if(!t.who.has(n)) list.push({ n, dmg:0, heal:0, party:0, taken:0, part:0 })
+  list.sort((a,b)=>hurtView?b.taken-a.taken:b.part-a.part||b.heal-a.heal)
+  if(hurtView) while(list.length&&!list.at(-1).taken) list.pop()
+  const max=Math.max(1e-9,...list.map((x)=>x.part)), maxH=Math.max(1,...list.map((x)=>x.heal)), per=whole?1:secs, seen=new Set()
+  $('rows').style.height=Math.min(list.length,one()?MAX:MAX/2)*39+'px'
+  list.slice(0,MAX).forEach((x,i)=>{
+    const c=cell(x.n), dot=x.n===DOTS, unit=heroes.get(x.n), healer=!hurtView&&!x.dmg, ko=!over&&!whole&&down.has(x.n)
+    seen.add(x.n)
+    c.e.style.transform=pos(i); c.e.style.opacity=1
+    c.e.style.setProperty('--c',`var(--${dot?'dot':role(unit)!=='dps'?role(unit):x.heal&&healer?'heal':'dps'})`)
+    c.e.classList.toggle('h',healer); c.e.classList.toggle('ko',ko); c.e.classList.toggle('sum',whole); c.e.classList.toggle('top',i===0&&!dot&&over)
+    c.bar.style.transform=`scaleX(${hurtView?x.taken/maxT:healer?x.heal/maxH:x.part/max})`
+    const src=dot?'':unit?`ffbot-heroes/${slug(unit)}.webp`:''; if(c.src!==src){ c.src=src; c.img.style.visibility=src?'':'hidden'; if(src) c.img.src=src }
+    c.n.textContent=dot?'Dots':x.n; c.n.parentNode.style.paddingLeft=src?'':'10px'
+    const parts=!dot&&!healer&&!hurtView&&x.w?mix([x.w]):null; c.mix.hidden=!parts
+    if(parts){ c.mix.style.transform=`scaleX(${x.part/max})`; parts.forEach((v,j)=>{ c.mix.children[j].style.width=`${100*v}%` }) }
+    const sb=badge.get(x.n), sup=sb&&!over&&!whole&&now-sb.at<SUPSHOW?sb.text:''
+    const on=over||whole||ko||sup?[]:marks(x.n), sig=JSON.stringify(on)
+    if(c.sig!==sig){ c.sig=sig; c.on.innerHTML=on.map(([k,v])=>`<b style="--k:${MARK[k][0]};--v:${/^[A-Z]/.test(k)?0:v}"><svg viewBox="0 0 16 16"><path d="${MARK[k][1]}"/></svg>${/^[A-Z]/.test(k)&&on.length<2?short(v):''}</b>`).join('') }
+    const most=!whole&&maxT>0&&x.taken===maxT
+    c.h.classList.toggle('hit',most&&!ko)
+    c.h.textContent=sup?'':ko?'KO':hurtView?'':most?'−'+short(maxT):x.dmg&&x.party>maxH*.1?'+'+short(x.party/per):''
+    const pct=Math.round(100*x.part)
+    if(sup){ if(c.sup!==sb){ c.sup=sb; const b=document.createElement('b'); b.className='sup'; b.textContent=sup; c.v.replaceChildren(b) } }
+    else c.sup=null, c.v.innerHTML=hurtView?`${Math.round(100*x.taken/sumT)||'<1'}%<small>${short(x.taken)}</small>`:!x.dmg&&!x.heal?'<small>–</small>':healer?`+${short(x.heal/per)}`:whole?`${pct||'<1'}%<small>${short(x.dmg)}</small>`:`${short(x.dmg/per)}<small>${pct?pct+'%':'<1%'}</small>`
+  })
+  for(const n of acted.splice(0)) if(cells.has(n)&&!over) cells.get(n).e.animate([{ filter:'brightness(1.9)', boxShadow:'inset 0 0 0 2px var(--text)' },{ filter:'none', boxShadow:'inset 0 0 0 2px transparent' }],{ duration:900, easing:'ease-out' })
+  for(const [id,c] of cells) if(!seen.has(id)){ c.e.remove(); cells.delete(id) }
+  const [ff,floor]=fight.key.split(' ')
+  $('where').textContent=whole?`${ff} run`:`${ff}  ${floor}${fight.stages?'/'+fight.stages:''}`
+  $('clock').textContent=hurtView?'damage taken':tot?'run totals':whole?'avg share per floor':clock(secs); $('act').classList.toggle('sum',whole)
+  $('party').innerHTML=hurtView?`${short(sumT)}<small>TAKEN</small>`:whole?`${short(sum)}<small>DMG</small>`:`${short(sum/secs)}<small>DPS</small>`
+  const star=!over&&!whole&&hot&&now-hot.at<HOT?hot:null
+  const team3=!over&&!star&&(whole||secs%15>=10)&&!hurtView?mix([...t.who.values()],t.dots):null
+  $('mix').hidden=!team3||whole; if(team3) $('mix').innerHTML=['p PHYS','m MAG','d DOT'].map((k,j)=>`<span><i class="${k[0]}"></i>${k.slice(2)} ${Math.round(100*team3[j])}%</span>`).join('')
+  $('graph').hidden=over||whole||!!star||!!team3; $('note').hidden=!(over||whole||star); $('act').classList.toggle('hl',!!star)
+  if(star){ if(star!==shownHot){ shownHot=star; const e=star.e, b=document.createElement('b'), put=(t,c='')=>{ const i=document.createElement('i'); i.textContent=t; i.className=c; $('note').append(i) }
+    b.textContent=e.who; $('note').replaceChildren(b,` ${e.skill} ${short(e.total)}`); const ty=Object.entries(e.types||{}).sort((a,b)=>b[1]-a[1])[0], el=e.el||(window.FFEL?FFEL.EL[e.skill]:''); if(ty&&TYPE[ty[0]]) put(TYPE[ty[0]]+(el?' '+el.toUpperCase():''),'ty-'+ty[0]); if(e.lb) put('LB'); if(e.ko) put(e.ko>1?'KO x'+e.ko:'KO','ko'); if(star.best&&!e.ko&&!e.lb) put('BEST HIT') } }
+  else shownHot=null
+  if(over||whole){ const b=t.best; $('note').innerHTML=''; if(b&&!hurtView){ $('note').append(whole?'Best hit ':fight.result+' · '); const s=document.createElement('b'); s.textContent=`${b.who} ${b.skill} ${short(b.total)}`; $('note').append(s) } }
+  else if(!star&&!team3) graph(now)
+}
+function graph(now){
+  const a=fight.first||now, n=Math.max(2,Math.ceil((now-a)/GRAPH)+1), v=Array(n).fill(0)
+  for(const [t,d] of fight.marks) v[Math.min(n-1,Math.max(0,Math.floor((t-a)/GRAPH)))]+=d
+  v.pop(); if(v.length<2) v.push(v[0]||0)
+  const m=Math.max(1,...v), W=100, H=30, p=v.map((y,i)=>[(i*W/(v.length-1)).toFixed(2),(H-2-(H-5)*y/m).toFixed(1)])
+  $('graph').firstChild.setAttribute('viewBox',`0 0 ${W} ${H}`)
+  $('line').setAttribute('d','M'+p.map((x)=>x.join(' ')).join('L')); $('area').setAttribute('d',`M0 ${H}L`+p.map((x)=>x.join(' ')).join('L')+`L${W} ${H}Z`)
+}
+function history(text,key,now,kept){
+  const rows=[], [ff,floor]=key.split(' '); let top=+floor
+  for(const l of text.trimEnd().split('\n').reverse()){
+    const m=l.match(/^(\S+)  (FF\d+)  (\d+)  (\{.*\})\s*$/); if(!m) continue
+    if(m[2]!==ff||+m[3]>top) break
+    top=+m[3]
+    try{ rows.push({ fl:top, at:Date.parse(m[1])/1000, e:JSON.parse(m[4]) }) }catch{}
+  }
+  start(key,now); rows.reverse()
+  const seen=kept&&kept.ff===ff?rows.findIndex((r)=>r.e.id===kept.id&&r.at<=kept.at+2&&kept.at-r.at<600):-1
+  run=seen<0?newTally():unpack(kept.run)
+  if(rows.length) run.t0??=rows[0].at
+  rows.forEach((r,i)=>{
+    if(i>seen) count(run,r.e,r.fl)
+    lastId=r.e.id
+    if(r.fl===+floor){ if(fight.first===null) fight.first=r.at; if(!r.e.foe){ count(fight.tally,r.e,r.fl); if(r.e.kind!=='heal') fight.marks.push([r.at,r.e.total]) } }
+  })
+}
+window.ACT={ totals, badge, marks, mix, feed, draw, snap, tiles, get report(){ return report }, history, pack, shares, get run(){ return run }, get fight(){ return fight }, get lastId(){ return lastId } }
+
+
+if(Q.has('demo')){
+  const MA=new Set('Alpha,Longname_Echo12,Golf,Hotel,India'.split(',')), D={ Alpha:0, Golf:0, Bravo:0 }
+  const P=[['Alpha','Terra',9],['Bravo','Galuf',6],['Charlie','Lightning',6],['Delta','Tidus',5],['Longname_Echo12','Amarant',4],['Foxtrot','Desch',3],['Golf','Edea',2],['Hotel','Garnet',2],['India','Jill',1],['Juliett','Aeris',0],['Kilo','Porom',0]]
+  P.forEach(([n,u])=>heroes.set(n,u)); let id=0; const ev=[], t0=Date.now()/1000
+  setInterval(()=>{ const now=Date.now()/1000, [who,,w]=P[Math.floor(Math.random()*P.length)]
+    ev.push({ id:++id, who, skill:'Demo', lb:Math.random()<.06, crit:1, targets:w?1:11, kind:w?'dmg':'heal', total:(w||6)*1e5*(.5+Math.random()) }); { const e=ev.at(-1); if(w) e.types=who==='Delta'?{ p:e.total*.6, m:e.total*.4 }:{ [MA.has(who)?'m':'p']:e.total }; if(who==='Alpha') e.skill='Firaga' } if(ev.length>12) ev.shift()
+    feed({ floor:'FF10  '+(1+Math.floor((now-t0)/40)), events:ev, dots:D, on:[['Alpha','Burn',36379],['Golf','Poison',21000],['Golf','sleep',.6],['Bravo','petrify',.8],['Juliett','haste',.5],['Longname_Echo12','Burn',4100],['Longname_Echo12','paralysis',.3]].map(([who,k,v])=>({ who, to:'Boss', k, v })) },null,now); D.Alpha+=60000; D.Golf+=45000; draw(now) },700)
+}else if(!Q.has('test')){
+  let ready=false, saved=0, snapped=0
+  const get=async(f,as='json')=>{ try{ return await (await fetch(LIVE+f,{cache:'no-store'}))[as]() }catch{ return null } }
+  const tick=async()=>{
+    const [log,st]=await Promise.all([get('battlelog.json'),get('state.json')]), now=Date.now()/1000
+    if(!log||now-log.t>10){ $('act').hidden=true; return }
+    if(!ready){ ready=true; let kept=null; try{ kept=JSON.parse(localStorage.getItem(KEEP)) }catch{}
+      const old=(await get('battles.old.log','text')||'')+(await get('battles.log','text')||''); if(old) history(old,String(log.floor).trim().replace(/\s+/g,' '),now,kept) }
+    feed(log,st,now); draw(now); if(now-saved>5){ saved=now; save(now) }
+    if(now-snapped>2){ const s=snap(now); if(s){ snapped=now; try{ localStorage.setItem(SNAP,JSON.stringify(s)) }catch{} } }
+  }
+  const loop=async()=>{ await tick().catch((e)=>console.error(e)); setTimeout(loop,500) }; loop()
+}
+</script>
+<script>
+{ // look saved by the installer (theme.css), then custom.css for your own rules; read again every 2 s, so OBS follows without a refresh
+  const seen={}, shape=()=>document.body.classList.toggle('one',getComputedStyle(document.documentElement).getPropertyValue('--cols').trim()==='1')
+  const link=(f)=>{ const l=document.createElement('link'); l.rel='stylesheet'; l.href=f+'.css'; l.onload=shape; document.getElementById(f).replaceWith(l) } // demo opened in a web browser: no fetch on local files
+  const read=async(f)=>{ const r=await fetch(f+'.css',{cache:'no-store'}), t=r.ok?await r.text():''; if(seen[f]!==t){ seen[f]=t; document.getElementById(f).textContent=t; shape() } }
+  shape()
+  if(location.protocol==='file:'){ link('theme'); link('custom') } else{ const all=()=>{ read('theme').catch(()=>{}); read('custom').catch(()=>{}) }; all(); setInterval(all,2000) }
+}
+</script></body></html>

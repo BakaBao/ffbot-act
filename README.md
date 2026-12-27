@@ -1,0 +1,46 @@
+# FFBot ACT
+
+A damage meter overlay for streamers who run [FFBot](https://elbody.itch.io/ffbot), the free Final Fantasy idle game made by **Elbody** for Twitch, YouTube and Kick chat.
+
+**FFBot exists thanks to Elbody. If your community enjoys it, support Elbody first: [Patreon](https://www.patreon.com/elbody)** · [Twitch](https://www.twitch.tv/elbody) · [FFBot Discord](https://discord.gg/8HsSpdeUY9)
+
+![Three of the six themes](images/hero.webp)
+
+- Live damage, healing and tanking for each viewer, then a summary at the end of the run
+- Your own look: six themes, colors, font, bars, corners, one or two columns
+- It only reads the game: fights, saves and leaderboard are untouched, and nothing is sent online
+
+## Install
+
+1. Download [FFBot-ACT-Setup.exe](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-Setup.exe) and open it.
+2. Choose your FFBot folder, click **Install**, then close and reopen FFBot.
+3. In OBS, add a **Browser** source, tick **Local file** and paste the path shown by the installer, with the width and height it gives.
+4. Click **Look and colors** to make it yours.
+
+![The Look and colors window](images/look-en.png)
+
+Windows may show "Windows protected your PC" because the file has no paid signature: click **More info**, then **Run anyway**. You can compare the file with [SHA256.txt](download/SHA256.txt), build it yourself (below), or use the [manual version](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-1.0-manual.zip), which has no .exe.
+
+The full guide, in English and French, opens from the installer. Tested with FFBot 9.33 on Windows. Not tested on Linux yet.
+
+## En français
+
+Un compteur de dégâts pour les streamers qui lancent [FFBot](https://elbody.itch.io/ffbot), le jeu gratuit d'**Elbody**. **S'il te plaît, soutiens d'abord Elbody sur [Patreon](https://www.patreon.com/elbody).**
+
+Télécharge [FFBot-ACT-Setup.exe](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-Setup.exe), choisis ton dossier FFBot, clique sur **Installer**, puis ferme et rouvre FFBot. Dans OBS, ajoute une source **Navigateur** avec le chemin et la taille donnés par l'outil. **Style et couleurs** te laisse choisir un thème, les couleurs, la police et la forme. L'outil est en français si ton Windows l'est, et le tuto complet s'ouvre depuis ses boutons.
+
+## What is in this repository
+
+| Folder | Content |
+| --- | --- |
+| `ffbot_act` | What gets installed: two Godot scripts that read the game, and the overlay page |
+| `installer` | Source of the installer. `build.ps1` compiles it with the C# compiler included in Windows |
+| `download` | The installer, the manual version and their SHA-256 |
+
+The installer adds one marked block to `override.cfg`, next to `FFBot.exe`. **Uninstall** removes it.
+
+## Credits
+
+FFBot and its hero sprites: Elbody. Damage meter: [BakaBaoTV](https://www.twitch.tv/bakabaotv). It is free and stays free; if it helps your stream, there is a [Ko-fi](https://ko-fi.com/bakabaotv).
+
+Fan project, not affiliated with Square Enix. Final Fantasy belongs to Square Enix.
