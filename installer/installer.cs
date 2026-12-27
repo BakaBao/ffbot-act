@@ -8,16 +8,20 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using Timer = System.Windows.Forms.Timer;
 
 [assembly: AssemblyTitle("FFBot ACT Setup")]
 [assembly: AssemblyProduct("FFBot ACT")]
 [assembly: AssemblyCompany("BakaBaoTV")]
 [assembly: AssemblyDescription("Damage meter overlay for FFBot, a game by Elbody")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 public static class Mod
 {
@@ -31,7 +35,49 @@ public static class Mod
     // The streamer's own look: an update never replaces it, and an uninstall keeps it if it was changed
     static bool IsYours(string file) { return file == Theme.File || file == "custom.css"; }
     public static string Text(ZipArchiveEntry e) { using (var r = new StreamReader(e.Open())) return r.ReadToEnd(); }
-    public static ZipArchive Payload() { return new ZipArchive(Res("payload.zip"), ZipArchiveMode.Read); }
+    // The package: the same zip as the manual download. The one inside this tool, or a newer one from GitHub after Download()
+    public static ZipArchive Payload() { return new ZipArchive(fresh != null ? new MemoryStream(fresh) : Res("payload.zip"), ZipArchiveMode.Read); }
+    public static Dictionary<string, ZipArchiveEntry> Files(ZipArchive zip)
+    {
+        var l = new Dictionary<string, ZipArchiveEntry>();
+        foreach (ZipArchiveEntry e in zip.Entries) if (e.Name != "" && e.FullName.StartsWith(Folder + "/")) l[e.FullName.Substring(Folder.Length + 1)] = e;
+        return l;
+    }
+    static string In(string root, string name) // never outside of the folder, whatever the zip says
+    {
+        root = Path.GetFullPath(root).TrimEnd('\\') + "\\"; string p = Path.GetFullPath(Path.Combine(root, name.Replace('/', '\\')));
+        if (!p.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new Exception("Unexpected file name: " + name);
+        return p;
+    }
+
+    // Updates. download/version.txt on GitHub is one line: version of the meter, version of this tool, SHA-256 of the meter's zip.
+    // The tool only reads these two files, and only replaces the meter when the streamer clicks the button
+    public static string Source = "https://raw.githubusercontent.com/BakaBao/ffbot-act/main/download/"; // the tests use a local address
+    public static string Online = "", OnlineTool = ""; static string sum = "", inside; static byte[] fresh;
+    class Web : WebClient
+    {
+        protected override WebRequest GetWebRequest(Uri u) { WebRequest r = base.GetWebRequest(u); r.Timeout = 10000; var h = r as HttpWebRequest; if (h != null) { h.UserAgent = "ffbot-act"; h.ReadWriteTimeout = 20000; } return r; }
+    }
+    static byte[] Get(string file) { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; using (var w = new Web()) return w.DownloadData(Source + file); } // 3072: TLS 1.2
+    public static void Check()
+    {
+        Match m = Regex.Match(Encoding.ASCII.GetString(Get("version.txt")), @"^(\d{1,3}\.\d{1,3}) (\d{1,3}\.\d{1,3}) ([0-9a-f]{64})\s*$");
+        if (m.Success) { sum = m.Groups[3].Value; OnlineTool = m.Groups[2].Value; Online = m.Groups[1].Value; }
+    }
+    public static void Download()
+    {
+        byte[] b = Get("FFBot-ACT-" + Online + "-manual.zip"); string h;
+        using (var s = SHA256.Create()) h = BitConverter.ToString(s.ComputeHash(b)).Replace("-", "").ToLowerInvariant();
+        if (h != sum) throw new Exception("The downloaded file is not the expected one.");
+        fresh = b;
+    }
+    public static bool Newer(string a, string b) { return a != "" && (b == "" || new Version(a) > new Version(b)); }
+    static string VersionOf(string page) { return Regex.Match(page.Substring(0, Math.Min(400, page.Length)), @"FFBot ACT (\d{1,3}\.\d{1,3})\b").Groups[1].Value; }
+    static string Packed() { using (var zip = Payload()) return VersionOf(Text(Files(zip)[Page])); }
+    public static string Installed(string dir) { return File.Exists(PagePath(dir)) ? VersionOf(File.ReadAllText(PagePath(dir))) : ""; }
+    public static string Latest { get { if (inside == null) inside = Packed(); return Newer(Online, inside) ? Online : inside; } }
+    public static bool MustDownload { get { return fresh == null && Latest != inside; } }
+
     public static bool IsInstalled(string dir)
     {
         string cfg = Path.Combine(dir, "override.cfg");
@@ -60,18 +106,26 @@ public static class Mod
     {
         if (!IsGame(dir)) throw new Exception("FFBot.exe / FFBot.pck not found in: " + dir);
         dir = Path.GetFullPath(dir);
+        if (Newer(Installed(dir), Packed())) throw new Exception("A newer version is already installed: " + Installed(dir));
+        string root = Path.Combine(dir, Folder), block;
         using (var zip = Payload())
-            foreach (ZipArchiveEntry e in zip.Entries)
+        {
+            Dictionary<string, ZipArchiveEntry> l = Files(zip);
+            foreach (string f in l.Keys) In(root, f); // all the names are checked before the first file is written
+            using (var r = new StreamReader(zip.GetEntry("override.cfg").Open())) block = r.ReadToEnd().Replace("\r\n", "\n").TrimEnd('\n') + "\n";
+            foreach (var f in l)
             {
-                if (e.Name == "") continue;
-                string to = Path.Combine(dir, Folder, e.FullName.Replace('/', Path.DirectorySeparatorChar));
-                if (IsYours(e.FullName) && File.Exists(to)) continue;
+                string to = In(root, f.Key);
+                if (IsYours(f.Key) && File.Exists(to)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(to));
-                e.ExtractToFile(to, true);
+                f.Value.ExtractToFile(to, true);
             }
+            // What Uninstall() will remove, even if this tool is older than the installed version
+            var names = new SortedSet<string>(l.Keys); names.UnionWith(Listed(root)); names.Add(List);
+            File.WriteAllLines(Path.Combine(root, List), names);
+        }
         string cfg = Path.Combine(dir, "override.cfg"), old = File.Exists(cfg) ? File.ReadAllText(cfg) : "", keep = Path.Combine(dir, "override.before-ffbot-act.cfg");
         if (old != "" && !Block.IsMatch(old) && !File.Exists(keep)) File.Copy(cfg, keep);
-        string block; using (var r = new StreamReader(Res("override-block.cfg"))) block = r.ReadToEnd().Replace("\r\n", "\n").TrimEnd('\n') + "\n";
         // The relative path only works when FFBot starts from its own folder: the absolute one covers shortcuts and launchers
         string abs = dir.Replace('\\', '/').TrimEnd('/') + "/";
         block = Regex.Replace(block, "^(FFBotAct\\w+)=\"\\*res://(.+)\"$", delegate(Match m) { return m.Value + "\n" + m.Groups[1].Value + "Abs=\"*" + abs + m.Groups[2].Value + "\""; }, RegexOptions.Multiline);
@@ -79,6 +133,9 @@ public static class Mod
         if (old != "" && !old.EndsWith("\n")) old += "\n";
         File.WriteAllText(cfg, old + (old == "" ? "" : "\n") + block, Utf8);
     }
+
+    const string List = "files.txt";
+    static string[] Listed(string root) { string f = Path.Combine(root, List); return File.Exists(f) ? File.ReadAllLines(f) : new string[0]; }
 
     // Removes only what Install() and the mod wrote: anything else in the folder stays, and so does a customized look
     public static void Uninstall(string dir)
@@ -90,14 +147,14 @@ public static class Mod
             if (rest.Trim() == "") File.Delete(cfg); else if (rest != old) File.WriteAllText(cfg, rest, Utf8);
         }
         if (!Directory.Exists(root)) return;
-        var files = new List<string>();
-        using (var zip = Payload()) foreach (ZipArchiveEntry e in zip.Entries)
+        var files = new HashSet<string>(Listed(root));
+        using (var zip = Payload()) foreach (var f in Files(zip))
             {
-                string mine = Path.Combine(root, e.FullName);
-                if (!IsYours(e.FullName) || File.Exists(mine) && File.ReadAllText(mine) == Text(e)) files.Add(e.FullName);
+                string mine = Path.Combine(root, f.Key);
+                if (IsYours(f.Key) && File.Exists(mine) && File.ReadAllText(mine) != Text(f.Value)) files.Remove(f.Key); else files.Add(f.Key);
             }
         foreach (string f in new[] { "battlelog.json", "battlelog.json.tmp", "state.json", "state.json.tmp", "battles.log", "battles.old.log" }) files.Add("live/" + f);
-        foreach (string f in files) { string p = Path.Combine(root, f.Replace('/', Path.DirectorySeparatorChar)); if (File.Exists(p)) File.Delete(p); }
+        foreach (string f in files) { string p = In(root, f); if (File.Exists(p)) File.Delete(p); }
         foreach (string d in Directory.GetDirectories(root)) if (Directory.GetFileSystemEntries(d).Length == 0) Directory.Delete(d);
         if (Directory.GetFileSystemEntries(root).Length == 0) Directory.Delete(root);
     }
@@ -148,8 +205,8 @@ public class Theme
     public static List<KeyValuePair<string, Theme>> Presets()
     {
         var l = new List<KeyValuePair<string, Theme>>();
-        using (var zip = Mod.Payload()) foreach (ZipArchiveEntry e in zip.Entries)
-                if (e.FullName.StartsWith("themes/") && e.Name != "") l.Add(new KeyValuePair<string, Theme>(Path.GetFileNameWithoutExtension(e.Name), Parse(Mod.Text(e), null)));
+        using (var zip = Mod.Payload()) foreach (var f in Mod.Files(zip))
+                if (f.Key.StartsWith("themes/")) l.Add(new KeyValuePair<string, Theme>(Path.GetFileNameWithoutExtension(f.Key), Parse(Mod.Text(f.Value), null)));
         l.Sort(delegate(KeyValuePair<string, Theme> a, KeyValuePair<string, Theme> b) { return a.Key == b.Key ? 0 : a.Key == "Slate" ? -1 : b.Key == "Slate" ? 1 : string.CompareOrdinal(a.Key, b.Key); });
         return l;
     }
@@ -310,8 +367,8 @@ public class Setup : AppForm
 {
     readonly TextBox folder = new TextBox(), page = new TextBox();
     readonly Label status = new Label();
-    readonly Button install, remove, style; readonly Label dims;
-    readonly Timer timer = new Timer();
+    readonly Button install, remove, style, tool; readonly Label dims;
+    readonly Timer timer = new Timer(); bool busy;
 
     Label Say(string s, int y, int h, float size, Color c, bool bold) { return Say(s, 24, y, 592, h, size, c, bold); }
     void Box(TextBox t, int y, int w) { t.Left = 24; t.Top = y; t.Width = w; t.BackColor = Panel; t.ForeColor = Paper; t.BorderStyle = BorderStyle.FixedSingle; t.Font = new Font("Segoe UI", 10f); Controls.Add(t); }
@@ -319,9 +376,10 @@ public class Setup : AppForm
 
     public Setup()
     {
-        Text = "FFBot ACT 1.1"; ClientSize = new Size(640, 610); StartPosition = FormStartPosition.CenterScreen;
+        Text = "FFBot ACT Setup 1.2"; ClientSize = new Size(640, 610); StartPosition = FormStartPosition.CenterScreen;
 
-        Say("FFBot ACT", 16, 40, 20f, Paper, true);
+        Say("FFBot ACT", 16, 40, 20f, Paper, true).Width = 380;
+        tool = Btn("", 416, 20, 200, 30, false, delegate { Open("https://bakabaotv.vercel.app/ffbot/act"); }); tool.Visible = false;
         Say(T("A damage meter for your FFBot stream. It only reads the game: fights, saves and leaderboard are untouched.",
                "Un compteur de dégâts pour ton stream FFBot. Il ne fait que lire le jeu : combats, sauvegardes et classement restent intacts."), 58, 40, 10f, Dim, false);
 
@@ -358,6 +416,7 @@ public class Setup : AppForm
         string here = AppDomain.CurrentDomain.BaseDirectory;
         folder.Text = open.Count > 0 ? Path.GetDirectoryName(open[0]) : Mod.IsGame(here) ? here.TrimEnd('\\') : "";
         timer.Interval = 2000; timer.Tick += delegate { Look(); }; timer.Start(); Look();
+        Shown += async delegate { try { await Task.Run((Action)Mod.Check); } catch { } if (!IsDisposed) Look(); }; // offline: the tool works with the version it contains
     }
 
     string Dir { get { return folder.Text.Trim().Trim('"'); } }
@@ -369,7 +428,7 @@ public class Setup : AppForm
             {
                 string tmp = Path.Combine(Path.GetTempPath(), "ffbot-act-preview");
                 using (var zip = Mod.Payload())
-                    foreach (ZipArchiveEntry e in zip.Entries) { string to = Path.Combine(tmp, e.FullName.Replace('/', '\\')); Directory.CreateDirectory(Path.GetDirectoryName(to)); e.ExtractToFile(to, true); }
+                    foreach (var e in Mod.Files(zip)) { string to = Path.Combine(tmp, e.Key.Replace('/', '\\')); Directory.CreateDirectory(Path.GetDirectoryName(to)); e.Value.ExtractToFile(to, true); }
                 f = Path.Combine(tmp, name);
             }
             catch (Exception x) { MessageBox.Show(this, x.Message, "FFBot ACT"); return; }
@@ -377,33 +436,48 @@ public class Setup : AppForm
     }
     void Look()
     {
-        string s; Color c = Dim; bool game = false, on = false;
+        string s, have = "", last = ""; Color c = Dim; bool game = false, on = false, old = false;
         try
         {
-            game = Mod.IsGame(Dir); on = game && Mod.IsInstalled(Dir);
-            if (Dir == "") s = T("Choose your FFBot folder.", "Choisis ton dossier FFBot.");
+            game = Mod.IsGame(Dir); on = game && Mod.IsInstalled(Dir); last = Mod.Latest; if (on) have = Mod.Installed(Dir); old = on && Mod.Newer(last, have);
+            if (busy) { s = T("One moment…", "Un instant…"); c = Blue; }
+            else if (Dir == "") s = T("Choose your FFBot folder.", "Choisis ton dossier FFBot.");
             else if (!game) { s = T("FFBot.exe is not in this folder.", "FFBot.exe n’est pas dans ce dossier."); c = Color.FromArgb(242, 163, 166); }
             else if (!on) s = T("Ready to install.", "Prêt à installer.");
+            else if (old) { s = T("Version " + last + " is available" + (have == "" ? "" : ", you have " + have) + ". Your look is kept.", "La version " + last + " est disponible" + (have == "" ? "" : ", tu as la " + have) + ". Ton style est gardé."); c = Blue; }
             else if (Mod.IsRunning(Dir)) { s = T("Working: the mod is sending the fight to the meter.", "Ça marche : le mod envoie le combat au compteur."); c = Green; }
             else if (Mod.GameOpen(Dir)) { s = T("Installed. Close and reopen FFBot, then connect to your channel.", "Installé. Ferme et rouvre FFBot, puis connecte-toi à ta chaîne."); c = Blue; }
             else { s = T("Installed. Start FFBot and connect to your channel.", "Installé. Lance FFBot et connecte-toi à ta chaîne."); c = Blue; }
         }
         catch (Exception e) { s = e.Message; }
-        status.Text = s; status.ForeColor = c; install.Enabled = game; remove.Enabled = style.Enabled = on; install.Text = on ? T("Reinstall / update", "Réinstaller / mettre à jour") : T("Install", "Installer");
+        status.Text = s; status.ForeColor = c; install.Enabled = game && !busy && !(on && Mod.Newer(have, last)); remove.Enabled = style.Enabled = on && !busy;
+        install.Text = !on ? T("Install", "Installer") : old ? T("Update to ", "Mettre à jour en ") + last : T("Reinstall", "Réinstaller");
+        tool.Visible = Mod.Newer(Mod.OnlineTool, "1.2"); tool.Text = T("New tool: ", "Nouvel outil : ") + Mod.OnlineTool;
         page.Text = on ? Mod.PagePath(Path.GetFullPath(Dir)) : "";
         string px = "320 × 560"; try { if (on) px = Theme.Read(Dir).Size; } catch { }
         dims.Text = T("Width × height: ", "Largeur × hauteur : ") + px + T(". The meter stays hidden until a fight starts.", ". Le compteur reste caché tant qu’aucun combat n’a commencé.");
     }
-    void Run(bool uninstall)
+    async void Run(bool uninstall)
     {
+        string dir = Dir; if (uninstall && Mod.GameOpen(dir)) { MessageBox.Show(this, T("Close FFBot first.", "Ferme d’abord FFBot."), "FFBot ACT"); return; }
+        busy = true; Look();
         try
         {
-            if (uninstall && Mod.GameOpen(Dir)) { MessageBox.Show(this, T("Close FFBot first.", "Ferme d’abord FFBot."), "FFBot ACT"); return; }
-            if (uninstall) Mod.Uninstall(Dir); else Mod.Install(Dir);
+            if (uninstall) Mod.Uninstall(dir);
+            else
+            {
+                if (Mod.MustDownload) try { await Task.Run((Action)Mod.Download); }
+                    catch (Exception e)
+                    {   // first install: the version inside this tool is fine, the update can wait
+                        if (Mod.Installed(dir) != "") throw new Exception(T("The new version could not be downloaded. Nothing was changed: try again in a few minutes.", "La nouvelle version n’a pas pu être téléchargée. Rien n’a changé : réessaie dans quelques minutes.") + "\n\n" + e.Message);
+                    }
+                if (IsDisposed) return;
+                Mod.Install(dir);
+            }
         }
         catch (UnauthorizedAccessException) { MessageBox.Show(this, T("Windows refuses to write in this folder. Move FFBot out of “Program Files” (for example to C:\\FFBot), then try again.", "Windows refuse d’écrire dans ce dossier. Sors FFBot de « Program Files » (par exemple dans C:\\FFBot), puis réessaie."), "FFBot ACT", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         catch (Exception e) { MessageBox.Show(this, e.Message, "FFBot ACT", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-        Look();
+        busy = false; Look();
     }
 
     [STAThread]

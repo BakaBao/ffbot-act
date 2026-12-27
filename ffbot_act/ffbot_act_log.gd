@@ -1,5 +1,5 @@
 extends Node
-## FFBot ACT 1.1: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+## FFBot ACT 1.2: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
 ## FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody
 ## READ ONLY: it never changes the game, the fights or the save files, and it sends nothing over the network.
 ## Every number shown by the game goes through the damage_display node: it is read when it appears and grouped by action.

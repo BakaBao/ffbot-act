@@ -1,2 +1,2 @@
-c2c58e0bcfbefffd15a3d27c34313273248a860ae6343034bf83f4da3e65a6c6  FFBot-ACT-1.1-manual.zip
-44aaad17695c3dd9cfbbca415d909a09319a3c5d792069e09e204978fd286c5c  FFBot-ACT-Setup.exe
+a69fe21e7b8155ecd9fc83392ab43b17490213dffdc75d63f35be269f6e89c0e  FFBot-ACT-1.2-manual.zip
+7ee93f85e6aaad1951f1c6ac3b1e9b34f34db13067ec1e5ebe8b3a85fadef6b8  FFBot-ACT-Setup.exe
