@@ -1,5 +1,5 @@
 extends Node
-## FFBot ACT 1.2: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+## FFBot ACT 1.3: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
 ## FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody
 ## READ ONLY: it never changes the game, the fights or the save files, and it sends nothing over the network.
 ## Every number shown by the game goes through the damage_display node: it is read when it appears and grouped by action.
@@ -412,8 +412,10 @@ func _write() -> void:
 	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"t": Time.get_unix_time_from_system(), "floor": _floor(), "events": events, "taken": taken, "dots": dot_dmg, "on": _active(), "eats": true, "procs": procs, "walls": walls, "raises": raises, "boosts": boosts}))
+	var text := JSON.stringify({"t": Time.get_unix_time_from_system(), "floor": _floor(), "events": events, "taken": taken, "dots": dot_dmg, "on": _active(), "eats": true, "procs": procs, "walls": walls, "raises": raises, "boosts": boosts})
+	f.store_string(text)
 	f.close()
+	_script(text)
 	if DirAccess.rename_absolute(path + ".tmp", path) != OK:
 		DirAccess.remove_absolute(path)
 		DirAccess.rename_absolute(path + ".tmp", path)
@@ -440,3 +442,13 @@ func _add_weaknesses(tb, s: int) -> void:
 		for e in ["Fire", "Ice", "Thunder", "Water", "Wind", "Earth", "Holy", "Dark", "Poison"]:
 			if str(row.get(e)).to_lower() == "w" and not group.wk.has(e):
 				group.wk.append(e)
+func _script(text: String) -> void:
+	var path := out_dir.path_join("battlelog.js")
+	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string("ACT_FILE(\"battlelog.json\"," + text + ")")
+	f.close()
+	if DirAccess.rename_absolute(path + ".tmp", path) != OK:
+		DirAccess.remove_absolute(path)
+		DirAccess.rename_absolute(path + ".tmp", path)

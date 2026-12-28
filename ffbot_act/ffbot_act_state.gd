@@ -57,14 +57,19 @@ func _process(delta: float) -> void:
 			for k in ACTOR:
 				if a.get(k) != null:
 					s.actors[id][k] = str(a[k]) if k in ["name", "unit"] else _num(a[k])
-	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+	var text := JSON.stringify(s)
+	_save(path, text)
+	_save(path.trim_suffix("on"), "ACT_FILE(\"state.json\"," + text + ")") # the same data as a script, for a web browser without OBS
+
+func _save(to: String, text: String) -> void:
+	var f := FileAccess.open(to + ".tmp", FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify(s))
+	f.store_string(text)
 	f.close()
-	if DirAccess.rename_absolute(path + ".tmp", path) != OK:
-		DirAccess.remove_absolute(path)
-		DirAccess.rename_absolute(path + ".tmp", path)
+	if DirAccess.rename_absolute(to + ".tmp", to) != OK:
+		DirAccess.remove_absolute(to)
+		DirAccess.rename_absolute(to + ".tmp", to)
 
 func _num(v):
 	return v if v is int or (v is float and is_finite(v)) else 0

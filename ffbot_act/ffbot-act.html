@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- FFBot ACT 1.2: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+<!-- FFBot ACT 1.3: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
 FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody -->
 <html lang="en"><head><meta charset="utf-8"><title>FFBot ACT</title>
 <style>
@@ -62,6 +62,8 @@ header{ position:relative; display:flex; align-items:center; gap:12px; height:38
 .mini .r.ko em{ line-height:17px; font-size:13px; } .mini .r .sup{ margin:3px 0; font:700 14px/17px var(--font); } .mini .r .c b{ height:17px; font:700 13px/17px var(--font); } .mini .r .c svg{ width:13px; height:13px; }
 .mini #report{ grid-template-columns:199px 199px; gap:6px; } .mini #report div{ height:93px; padding:15px 8px 0 46px; } .mini #report img{ left:9px; top:17px; width:32px; height:32px; } .mini #report p{ font-size:13px; } .mini #report b{ font-size:18px; } .mini #report span{ font-size:14px; line-height:17px; white-space:normal; }
 .mini #report.tot{ grid-template-columns:repeat(3,130px); gap:6px 7px; } .mini #report.tot div{ padding:12px 6px 0 14px; } .mini #report.tot p{ font-size:12px; letter-spacing:.03em; } .mini #report.tot b{ font-size:20px; } .mini #report.tot span{ font-size:13px; white-space:nowrap; }
+.win{ background:#101318; } .win:has(#act[hidden])::before{ content:'Waiting for a fight. Is FFBot running?'; position:fixed; inset:0; display:grid; place-items:center; padding:0 40px; text-align:center; font:600 17px/26px var(--font); color:#8b95a5; }
+#pop{ position:fixed; left:12px; bottom:12px; padding:9px 16px; font:600 15px var(--font); color:#fff; background:#2a3340; border:1px solid #4a5768; border-radius:6px; cursor:pointer; } #pop:hover,#pop:focus-visible{ background:#38455a; }
 #new{ position:fixed; left:0; right:0; top:0; box-sizing:border-box; padding:0 10px; font:700 15px/28px var(--font); white-space:nowrap; color:#fff; background:#14171d; border-left:4px solid var(--accent); opacity:0; transition:opacity .4s; } #new.on{ opacity:1; }
 #key{ display:none; position:absolute; right:8px; top:59px; width:114px; font:600 14px/17px var(--font); white-space:nowrap; } .mini #key{ display:block; } .mini #report:not([hidden])+#key{ display:none; }
 #key p{ margin:0; display:flex; align-items:center; gap:7px; } #key .t{ font-size:12px; line-height:14px; letter-spacing:.1em; color:var(--accent); } #key p+.t{ margin-top:6px; } #key hr{ margin:0; height:6px; border:0; } #key b{ margin-left:auto; font-weight:700; }
@@ -80,6 +82,10 @@ header{ position:relative; display:flex; align-items:center; gap:12px; height:38
 const Q=new URLSearchParams(location.search), LIVE='live/'
 const TANK=new Set("Amarant,Auron,Auron Young,Babus,Balthier,Barbariccia,Barret,Basch,Cait Sith,Chocobo Black,Cid 4,Cid Randell,Cyan,Dangerniel,Domino,Esquie,Exdeath,Firion,Galuf,Ghido,Gladio,Guy,Ingus,Ozma,Quina,Raijin,Rude,Sabin,Shadow,Snow,Squall,Squall Space,Steiner,Thancred,Umaro,Wol,Zack".split(','))
 const HEAL=new Set("Aeris,Bartz,Chocobo,Eiko,Garnet,Hope,Minwu,Ovelia,Porom,Pupu,Rinoa,Rosa,Shana,Solanin".split(','))
+const FILES={}, LOCAL=location.protocol==='file:'&&!Q.has('demo')&&!Q.has('test')
+function ACT_FILE(f,o){ FILES[f]=o }
+function script(f){ return new Promise((r)=>{ if(!f.endsWith('.json')) return r(null)
+  const s=document.createElement('script'); s.onload=s.onerror=()=>{ s.remove(); r(FILES[f]||null) }; s.src=LIVE+f.slice(0,-2)+'?'+Date.now(); document.head.append(s) }) }
 const MAX=12, HOLD=5, GRAPH=5, REPORT=15
 const $=(id)=>document.getElementById(id), slug=(n)=>String(n).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')
 const short=(n)=>{ n=Math.abs(+n||0); for(const [d,u] of [[1e12,'T'],[1e9,'B'],[1e6,'M'],[1e3,'K']]) if(n>=d) return (n/d).toFixed(n/d<10?2:n/d<100?1:0)+u; return String(Math.round(n)) }
@@ -464,7 +470,7 @@ if(Q.has('demo')){
     feed({ floor:'FF10  '+(1+Math.floor((now-t0)/40)), events:ev, dots:D, on:[['Alpha','Burn',36379],['Golf','Poison',21000],['Golf','sleep',.6],['Bravo','petrify',.8],['Juliett','haste',.5],['Longname_Echo12','Burn',4100],['Longname_Echo12','paralysis',.3]].map(([who,k,v])=>({ who, to:'Boss', k, v })) },null,now); D.Alpha+=60000; D.Golf+=45000; draw(now) },700)
 }else if(!Q.has('test')){
   let ready=false, saved=0, snapped=0
-  const get=async(f,as='json')=>{ try{ return await (await fetch(LIVE+f,{cache:'no-store'}))[as]() }catch{ return null } }
+  const get=LOCAL?script:async(f,as='json')=>{ try{ return await (await fetch(LIVE+f,{cache:'no-store'}))[as]() }catch{ return null } }
   const tick=async()=>{
     const [log,st]=await Promise.all([get('battlelog.json'),get('state.json')]), now=Date.now()/1000
     if(!log||now-log.t>10){ $('act').hidden=true; return }
@@ -484,9 +490,16 @@ if(Q.has('demo')){
   shape()
   if(location.protocol==='file:'){ link('theme'); link('custom') } else{ const all=()=>{ read('theme').catch(()=>{}); read('custom').catch(()=>{}) }; all(); setInterval(all,2000) }
 }
+if(LOCAL){ // without OBS: dark background, a word while there is no fight, and a button for a small window (always on top with Edge and Chrome)
+  const pip=window.documentPictureInPicture, b=document.createElement('button'), has=(c)=>document.body.classList.contains(c)
+  document.body.classList.add('win'); b.id='pop'; b.textContent=pip?'Small window, always on top':'Small window'; if(!Q.has('small')) document.body.append(b)
+  b.onclick=async()=>{ const [width,height]=has('mini')?[424,364]:has('one')?[320,560]:[640,287], url=location.pathname+'?small'
+    if(!pip) return open(url,'ffbotact',`popup,width=${width},height=${height}`)
+    const w=await pip.requestWindow({ width, height }), f=w.document.createElement('iframe'); w.document.body.style.margin=0; f.style.cssText='display:block;width:100vw;height:100vh;border:0'; f.src='file://'+url; w.document.body.append(f) }
+}
 { // a newer version on GitHub: one short line, 10 s in all after OBS starts, never during a fight. It only reads a version number.
   // To turn it off (then nothing is asked), add this to custom.css: #new{display:none}
-  const MINE='1.2', box=document.getElementById('new'), act=document.getElementById('act')
+  const MINE='1.3', box=document.getElementById('new'), act=document.getElementById('act')
   const newer=(a,b)=>{ const [x,y]=a.split('.'), [u,v]=b.split('.'); return x-u||y-v }
   const quiet=()=>act.hidden||!!ACT.report||!ACT.fight||ACT.fight.end!==null
   const check=async()=>{
