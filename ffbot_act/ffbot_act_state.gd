@@ -2,6 +2,7 @@ extends Node
 ## FFBot ACT: fight state for the damage meter (floor, party, HP, turns, dots), and the only script that writes files, in live:
 ##   battlelog.json (from ffbot_act_log.gd) and state.json: at most twice a second, only when something changed
 ##   battlelog.js and state.js: the same data, for a web browser without OBS      battles.log: one line per action
+##   runs.js: one line per finished run, for the page runs.html
 ## The disk work is done in another thread: the game never waits for it.
 ## READ ONLY: it never changes the game, the fights or the save files, and it sends nothing over the network.
 ## FFBot is a game by Elbody: https://www.patreon.com/elbody
@@ -96,21 +97,42 @@ func _write(s: Dictionary, acts) -> void:
 			continue
 		sent[f] = [text, now]
 		todo[f] = "{\"t\":%.3f,%s" % [now, text.substr(1)]
-	if not todo.is_empty() or not lines.is_empty():
-		job = WorkerThreadPool.add_task(_disk.bind(todo, lines))
+	var runs := []
+	if win != null:
+		runs = win.runs
+		win.runs = []
+	if not todo.is_empty() or not lines.is_empty() or not runs.is_empty():
+		job = WorkerThreadPool.add_task(_disk.bind(todo, lines, runs))
 
 func _exit_tree() -> void:
 	if job >= 0:
 		WorkerThreadPool.wait_for_task_completion(job)
 		job = -1
 
-func _disk(todo: Dictionary, lines: Array) -> void:
+func _disk(todo: Dictionary, lines: Array, runs: Array) -> void:
 	for f in todo:
 		_save(dir.path_join(f + ".json"), todo[f])
 		_save(dir.path_join(f + ".js"), "ACT_FILE(\"%s.json\",%s)" % [f, todo[f]])
+	_append("battles.log", lines)
+	_keep(runs)
+
+# The last 200 runs. The whole file is replaced at once: a line cut by a crash would make all the others unreadable
+func _keep(runs: Array) -> void:
+	if runs.is_empty():
+		return
+	var to := dir.path_join("runs.js")
+	var old := FileAccess.get_file_as_string(to) if FileAccess.file_exists(to) else ""
+	if old == "" and FileAccess.file_exists(to): # busy: never replace what could not be read
+		_append("runs.js", runs)
+		return
+	var all := Array(old.split("\n", false)) + runs
+	_save(to, "\n".join(all.slice(-200)) + "\n")
+
+func _append(name_: String, lines: Array) -> void:
 	if lines.is_empty():
 		return
-	var to := dir.path_join("battles.log")
+	var to := dir.path_join(name_)
+	var old := to.get_basename() + ".old." + to.get_extension()
 	var f := FileAccess.open(to, FileAccess.READ_WRITE if FileAccess.file_exists(to) else FileAccess.WRITE)
 	if f == null:
 		return
@@ -120,8 +142,8 @@ func _disk(todo: Dictionary, lines: Array) -> void:
 	var big := f.get_length() > 5000000
 	f.close()
 	if big:
-		DirAccess.remove_absolute(dir.path_join("battles.old.log"))
-		DirAccess.rename_absolute(to, dir.path_join("battles.old.log"))
+		DirAccess.remove_absolute(old)
+		DirAccess.rename_absolute(to, old)
 
 func _save(to: String, text: String) -> void:
 	var f := FileAccess.open(to + ".tmp", FileAccess.WRITE)

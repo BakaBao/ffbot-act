@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- FFBot ACT 1.5: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FFBot ACT: your runs</title>
+<style>
+:root{--bg:rgba(20,25,34,.88);--text:#F2F5FA;--dim:rgba(242,245,250,.70);--row:rgba(242,245,250,.09);--accent:#5CC8FF;--dps:#D9484F;--radius:6px;--good:#A9E6B2;--font:'Bahnschrift','Segoe UI',sans-serif;--phy:#ff9f43;--mag:#9c8cff;--dot:#3ddc84;--other:#8d867a}
+</style><link rel="stylesheet" href="theme.css">
+<style>
+body{margin:0;min-height:100vh;color:var(--text);font:600 16px/22px var(--font);font-stretch:85%;background:linear-gradient(var(--bg),var(--bg)),#101318}
+main{max-width:960px;margin:0 auto;padding:26px 20px 8px} footer{max-width:960px;margin:0 auto;padding:0 20px 32px;color:var(--dim)} a{color:var(--accent)}
+h1{margin:0 0 2px;font:700 26px/32px var(--font);font-stretch:85%} main>p{margin:0 0 20px;color:var(--dim)}
+.run{margin:0 0 12px;background:var(--row);border-radius:calc(var(--radius)*1.6)}
+summary{display:grid;grid-template-columns:1fr auto;gap:0 20px;padding:14px 20px 16px;cursor:pointer;list-style:none;border-radius:inherit} summary::-webkit-details-marker{display:none}
+summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+h2{margin:0;font:700 21px/28px var(--font);font-stretch:85%} [open] h2{font-size:32px;line-height:40px}
+.total{font-size:21px;line-height:28px;font-weight:700;text-align:right} [open] .total{font-size:32px;line-height:40px}
+.meta{color:var(--dim)} .when{text-align:right}
+.track{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;align-items:end;gap:2px;height:16px;margin-top:8px}
+.track i{height:8px;border-radius:1px;background:var(--row)} .track .on{background:var(--accent)} .track .end{height:16px;background:var(--dps)} .cleared .track .end{background:var(--dot)}
+.line{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(72px,1fr);align-items:end;margin:10px 20px 0;overflow-x:auto}
+.hero{display:grid;justify-items:center;text-align:center;min-width:0}
+.hero img{width:64px;height:64px;image-rendering:pixelated;filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))}
+.col{display:flex;flex-direction:column;width:46px;border-radius:3px 3px 0 0;overflow:hidden} .col i{flex:var(--v) 0 0}
+.foot{width:100%;padding-top:7px;border-top:2px solid var(--dim)} .foot b{display:block;font-size:22px;line-height:26px}
+.foot span{display:block;padding:0 1px;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .foot small{display:block;font-size:15px;line-height:20px;color:var(--dim)} .heals b{color:var(--good)}
+.key{display:flex;flex-wrap:wrap;gap:4px 20px;margin:14px 20px 0;color:var(--dim);font-size:15px} .key i{display:inline-block;width:12px;height:12px;margin-right:7px;border-radius:2px;vertical-align:-1px}
+.best{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 18px;margin:20px 20px 0} .best p{margin:0;min-width:0;color:var(--dim)} .best b,.best strong{display:block;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .best strong{font-size:24px;line-height:30px}
+.all{margin:20px 20px 0;overflow-x:auto} table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}
+th{padding:0 0 6px 14px;text-align:right;font-weight:600;color:var(--dim)} td{padding:5px 0 5px 14px;text-align:right;border-top:1px solid var(--row)} th:nth-child(-n+2),td:nth-child(-n+2){padding-left:0;text-align:left} td:nth-child(2){color:var(--dim)} .zero{color:var(--dim);opacity:.6}
+.note{margin:12px 20px 0;padding-bottom:18px;color:var(--dim);font-size:15px;line-height:20px;max-width:78ch}
+@media(max-width:640px){.best{grid-template-columns:1fr 1fr} summary{grid-template-columns:1fr} .total,.when{text-align:left}}
+</style><link rel="stylesheet" href="custom.css"></head><body><main><h1>Your runs</h1><p id="info"></p></main>
+<footer>FFBot is a free game by Elbody: <a href="https://www.patreon.com/elbody">support Elbody on Patreon</a>. This meter is made by <a href="https://www.twitch.tv/bakabaotv">BakaBaoTV</a>: <a href="https://ko-fi.com/bakabaotv">leave a tip on Ko-fi</a>.</footer>
+<script>
+// Finished runs, written by the game in live/runs.js: one RUN({...}) per line. Names come from the chat: always as text, never as HTML
+const runs=[], RUN=(r)=>runs.push(r), KINDS=[['p','Physical','--phy'],['m','Magic','--mag'],['dot','Damage over time','--dot'],['o','Other attacks','--other']]
+const short=(v)=>{ for(const [n,u] of [[1e12,'T'],[1e9,'B'],[1e6,'M'],[1e3,'K']]) if(v>=n){ const x=v/n; return x.toFixed(x<10?2:x<100?1:0)+u } return String(Math.round(v)) }
+const el=(tag,cls='',...kids)=>{ const e=document.createElement(tag); e.className=cls; e.append(...kids); return e }
+const pct=(x)=>x>0&&x<.005?'<1%':Math.round(100*x)+'%'
+function portrait(unit){
+  const s=unit.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''), i=new Image(64,64); i.alt=unit; i.title=unit
+  i.onerror=()=>{ i.onerror=()=>{ i.style.visibility='hidden' }; i.src=`ffbot-heroes/${s.replace(/-[^-]+$/,'')}.webp` }; i.src=`ffbot-heroes/${s}.webp`; return i
+}
+function card(r,open){
+  const won=r.over==='CLEARED', d=el('details','run'+(won?' cleared':'')); d.open=open
+  const track=el('div','track'); for(let f=1;f<=Math.max(r.stages,r.floor);f++) track.append(el('i',f===r.floor?'end':f<r.floor?'on':''))
+  d.append(el('summary','',el('h2','',won?`${r.ff} cleared, all ${r.stages} floors`:`${r.over==='WIPE'?'Wiped':'Stopped'} on floor ${r.floor}${r.stages?' of '+r.stages:''}`),el('div','total',short(r.rows.reduce((n,x)=>n+x.dmg,0))+' damage'),
+    el('div','meta',`${r.ff}, New Game+ ${r.ng}, ${r.min} min`),el('div','meta when',new Date(r.at.replace(' ','T')).toLocaleString('en-GB',{dateStyle:'long',timeStyle:'short'})),track))
+  // each hero stands on a column: how much of the damage was theirs, and what kind
+  const max=Math.max(...r.rows.map((x)=>x.part)), line=el('div','line')
+  for(const x of r.rows.filter((x)=>x.unit)){
+    const col=el('div','col'), healer=!x.dmg&&x.heal>0, known=(x.types.p||0)+(x.types.m||0)+(x.types.dot||0); col.style.height=x.dmg?Math.max(3,Math.round(190*x.part/max))+'px':0
+    for(const [k,label,c] of KINDS){ const v=k==='o'?Math.max(0,x.dmg-known):x.types[k]||0; if(v>0){ const i=el('i'); i.style.cssText=`--v:${v/x.dmg};background:var(${c})`; i.title=`${label}: ${pct(v/x.dmg)}`; col.append(i) } }
+    const name=el('span','',x.n); name.title=x.n
+    line.append(el('div','hero'+(healer?' heals':''),portrait(x.unit),col,el('div','foot',el('b','',healer?short(x.heal):pct(x.part)),name,el('small','',healer?'healed':short(x.dmg)))))
+  }
+  const key=el('div','key'); for(const [,label,c] of KINDS){ const i=el('i'); i.style.background=`var(${c})`; key.append(el('span','',i,label)) }
+  const top=(k)=>r.rows.reduce((a,b)=>b[k]>(a?a[k]:0)?b:a,null), best=el('div','best'), say=(label,big,who)=>best.append(el('p','',label,el('strong','',big),el('b','',who)))
+  if(r.best) say('Biggest hit',short(r.best.total),`${r.best.who}, ${r.best.skill}`)
+  for(const [k,label] of [['heal','Most healing'],['taken','Took the most damage'],['ko','Most enemies finished']]){ const x=top(k); if(x) say(label,k==='ko'?String(x.ko):short(x[k]),x.n) }
+  const head=['Player','Hero','Share','Damage','Healing','Taken','KOs','Physical','Magic','Over time','Other'], t=el('table','',el('thead','',el('tr','',...head.map((h)=>el('th','',h))))), body=el('tbody')
+  for(const x of r.rows){ const known=(x.types.p||0)+(x.types.m||0)+(x.types.dot||0), of=(v)=>x.dmg?pct(v/x.dmg):'–'
+    body.append(el('tr','',...[x.n,x.unit||'–',pct(x.part),short(x.dmg),short(x.heal),short(x.taken),String(x.ko),of(x.types.p||0),of(x.types.m||0),of(x.types.dot||0),of(Math.max(0,x.dmg-known))].map((v)=>el('td',/^(0%?|–)$/.test(v)?'zero':'',v)))) }
+  t.append(body)
+  d.append(line,key,best,el('div','all',t),el('p','note','Share is a player’s part of the damage, averaged over the floors they fought on. Someone who joined late is not counted for the floors before, so all the shares together can go over 100%.'))
+  return d
+}
+</script><script src="live/runs.js"></script><script>
+document.getElementById('info').textContent=runs.length?'The newest is first. Click on a run to open or close it, and reload this page after a new one.':'No run yet. A run appears here when it ends: play one with FFBot, then reload this page.'
+runs.reverse().forEach((r,i)=>document.querySelector('main').append(card(r,i===0)))
+</script></body></html>

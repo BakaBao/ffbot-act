@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- FFBot ACT 1.4: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+<!-- FFBot ACT 1.5: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
 FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody -->
 <html lang="en"><head><meta charset="utf-8"><title>FFBot ACT</title>
 <style>
@@ -48,7 +48,7 @@ header{ position:relative; display:flex; align-items:center; gap:12px; height:38
 #report span{ display:block; font:600 18px/20px var(--font); color:var(--text); opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #act{ height:auto; border-radius:calc(var(--radius)*1.6); box-shadow:inset 0 0 0 2px var(--frame); }
 #act,#act *{ font-stretch:85%!important; }
-#rows{ height:auto; }
+#rows{ height:auto; } #party{ cursor:pointer; }
 .r,#report div{ border-radius:var(--radius); } .r::before{ content:''; position:absolute; z-index:1; left:0; top:0; bottom:0; width:var(--strip); background:var(--c); }
 .r img{ left:calc(3px + var(--strip)); } .r p{ padding-left:calc(40px + var(--strip)); }
 #report b{ line-height:25px; } #report span{ line-height:22px; }
@@ -90,6 +90,8 @@ function script(f){ return new Promise((r)=>{ if(!f.endsWith('.json')) return r(
 let VIEW=document, later=(f)=>setTimeout(f,500)
 if(LOCAL) try{
   const w=new Worker(URL.createObjectURL(new Blob(['onmessage=()=>setTimeout(()=>postMessage(0),500)']))); later=(f)=>{ w.onmessage=f; w.postMessage(0) } }catch{}
+let SUM=false; try{ SUM=localStorage.getItem('ffbot-act-sum')==='1' }catch{}
+{ const p=document.getElementById('party'); p.title='Click: DPS or damage done'; p.onclick=()=>{ SUM=!SUM; try{ localStorage.setItem('ffbot-act-sum',SUM?'1':'0') }catch{} } }
 const MAX=12, HOLD=5, GRAPH=5, REPORT=15
 const $=(id)=>VIEW.getElementById(id), slug=(n)=>String(n).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')
 const short=(n)=>{ n=Math.abs(+n||0); for(const [d,u] of [[1e12,'T'],[1e9,'B'],[1e6,'M'],[1e3,'K']]) if(n>=d) return (n/d).toFixed(n/d<10?2:n/d<100?1:0)+u; return String(Math.round(n)) }
@@ -386,7 +388,7 @@ function draw(now){
   if(!whole) for(const n of team) if(!t.who.has(n)) list.push({ n, dmg:0, heal:0, party:0, taken:0, part:0 })
   list.sort((a,b)=>hurtView?b.taken-a.taken:b.part-a.part||b.heal-a.heal)
   if(hurtView) while(list.length&&!list.at(-1).taken) list.pop()
-  const max=Math.max(1e-9,...list.map((x)=>x.part)), maxH=Math.max(1,...list.map((x)=>x.heal)), per=whole?1:secs, seen=new Set()
+  const max=Math.max(1e-9,...list.map((x)=>x.part)), maxH=Math.max(1,...list.map((x)=>x.heal)), per=whole||SUM?1:secs, seen=new Set()
   $('rows').style.height=Math.min(list.length,one()?lines():MAX/2)*pitch()+'px'
   list.slice(0,lines()).forEach((x,i)=>{
     const c=cell(x.n), dot=x.n===DOTS, unit=heroes.get(x.n), healer=!hurtView&&!x.dmg, ko=!over&&!whole&&down.has(x.n)
@@ -414,7 +416,7 @@ function draw(now){
   const [ff,floor]=fight.key.split(' ')
   $('where').textContent=whole?`${ff} run`:`${ff}  ${floor}${fight.stages?'/'+fight.stages:''}`
   $('clock').textContent=hurtView?'damage taken':tot?'run totals':whole?'avg share per floor':clock(secs); $('act').classList.toggle('sum',whole)
-  $('party').innerHTML=hurtView?`${short(sumT)}<small>TAKEN</small>`:whole?`${short(sum)}<small>DMG</small>`:`${short(sum/secs)}<small>DPS</small>`
+  $('party').innerHTML=hurtView?`${short(sumT)}<small>TAKEN</small>`:whole?`${short(sum)}<small>DMG</small>`:SUM?`${short(sum)}<small>DMG</small>`:`${short(sum/secs)}<small>DPS</small>`
   if(mini()) key(mix([...t.who.values()],t.dots))
   const star=!over&&!whole&&hot&&now-hot.at<HOT?hot:null
   const team3=!mini()&&!over&&!star&&(whole||secs%15>=10)&&!hurtView?mix([...t.who.values()],t.dots):null
@@ -508,7 +510,7 @@ if(LOCAL){ // without OBS: dark background, a word while there is no fight, and 
 }
 { // a newer version on GitHub: one short line, 10 s in all after OBS starts, never during a fight. It only reads a version number.
   // To turn it off (then nothing is asked), add this to custom.css: #new{display:none}
-  const MINE='1.4', box=document.getElementById('new'), act=document.getElementById('act')
+  const MINE='1.5', box=document.getElementById('new'), act=document.getElementById('act')
   const newer=(a,b)=>{ const [x,y]=a.split('.'), [u,v]=b.split('.'); return x-u||y-v }
   const quiet=()=>act.hidden||!!ACT.report||!ACT.fight||ACT.fight.end!==null
   const check=async()=>{

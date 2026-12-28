@@ -1,6 +1,7 @@
 extends Window
 ## FFBot ACT: the damage meter in a window opened by the game itself, like the solo chat: no OBS and no web browser needed.
 ## Opens by itself in solo mode. F9 shows or hides it, in every mode. Right click: always in front, or only in front of the game.
+## Click on "DPS": damage per second, or damage done.
 ## It follows theme.css and custom.css, and remembers its place in live/window.cfg.
 ## READ ONLY: it never changes the game, the fights or the save files, and it sends nothing over the network.
 const TANK := ["Amarant","Auron","Auron Young","Babus","Balthier","Barbariccia","Barret","Basch","Cait Sith","Chocobo Black","Cid 4","Cid Randell","Cyan","Dangerniel","Domino","Esquie","Exdeath","Firion","Galuf","Ghido","Gladio","Guy","Ingus","Ozma","Quina","Raijin","Rude","Sabin","Shadow","Snow","Squall","Squall Space","Steiner","Thancred","Umaro","Wol","Zack"] # these four are filled by build.mjs from the web page, so both always agree
@@ -18,7 +19,8 @@ var view = Control.new()
 var font := SystemFont.new()
 var fight := {}
 var run := {}
-var run_of := ""
+var last := {} # the run before this one: stays on screen until the first hit of the new one
+var runs := [] # finished runs: ffbot_act_state.gd writes them in live/runs.js, for the page runs.html
 var team := {} # name: {unit, ko}
 var last_id := 0
 var was := {"dots": {}, "taken": {}, "procs": null, "hp": {}}
@@ -31,6 +33,7 @@ var said := {}
 var pictures := {}
 var wanted = null # null: not decided yet, then true or false (F9, or the close button)
 var on_top := true
+var total := false # damage done instead of damage per second
 var owned := false # attached to the game window
 var place := []
 var key_down := false
@@ -48,7 +51,7 @@ func _ready() -> void:
 	content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS # drag a corner: everything grows with the window
 	content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP_WIDTH
 	add_child(view)
-	view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT) # the whole window takes the clicks
 	view.draw.connect(_paint)
 	view.gui_input.connect(_clicked)
 	close_requested.connect(func(): wanted = false; hide())
@@ -62,12 +65,14 @@ func _process(_delta: float) -> void:
 	key_down = down
 
 func _tally() -> Dictionary:
-	return {"dmg": {}, "heal": {}, "taken": {}, "types": {}, "sup": {}, "floors": {}, "best": {}}
+	return {"dmg": {}, "heal": {}, "taken": {}, "types": {}, "sup": {}, "floors": {}, "best": {}, "ko": {}}
 
 func _add(to: Dictionary, who: String, n: float) -> void:
 	to[who] = to.get(who, 0.0) + n
 
 func _hit(who: String, d: float, types: Dictionary) -> void:
+	if not fight.on:
+		return
 	var stage := int(fight.key.get_slice(" ", 1))
 	for t in [fight, run]:
 		_add(t.dmg, who, d)
@@ -95,15 +100,27 @@ func feed(s: Dictionary, acts, now: float) -> void:
 		return
 	var key := " ".join(acts._floor().split(" ", false))
 	if fight.is_empty() or fight.key != key or (fight.wipe and s.battle_ongoing and not s.game_over_active):
-		if run_of != key.get_slice(" ", 0) or key.ends_with(" 1"):
-			run_of = key.get_slice(" ", 0)
+		if run.get("of", "") != key.get_slice(" ", 0) or key.ends_with(" 1"):
+			if not run.is_empty() and not run.dmg.is_empty():
+				_over(fight.wipe or s.game_over_active, now)
+				_write_down()
+				last = run
 			run = _tally()
+			run.merge({"of": key.get_slice(" ", 0), "units": {}, "ng": 0, "t0": now, "end": now, "over": "", "written": false})
+		else:
+			run.over = "" # the same run goes on
 		fight = _tally()
-		fight.merge({"key": key, "stages": s.stages, "first": -1.0, "end": -1.0, "wipe": false, "hits": 0})
+		fight.merge({"key": key, "stages": s.stages, "first": -1.0, "end": -1.0, "wipe": false, "hits": 0, "on": false})
 		gains = []
 		heals = []
 		hot = {}
 		was.hp = {}
+	if s.battle_ongoing:
+		fight.on = true
+	if s.battle_ongoing and fight.end < 0:
+		run.ng = s.cycle - 1
+		if s.stages > 0:
+			fight.stages = s.stages
 	for i in range(1, 12):
 		var id := str(i)
 		if s.actors.has(id) and was.hp.has(id) and s.hp[id] > was.hp[id]:
@@ -115,17 +132,19 @@ func feed(s: Dictionary, acts, now: float) -> void:
 		_add(run.taken, n, lost[n])
 	var burnt := _news("dots", acts.dot_dmg)
 	for n in burnt:
-		_hit(n, burnt[n], {"dot": burnt[n]})
+		_hit(n if n != "" else "Dots", burnt[n], {"dot": burnt[n]}) # the game does not always tell who a dot comes from: a line of its own, as on the web page
 	active = acts._active()
 	_supports(acts.procs, now)
 	for e in acts.events:
 		if e.id <= last_id:
 			continue
 		last_id = e.id
-		if e.foe:
+		if e.foe or not fight.on: # not begun yet: a late hit of the run before
 			continue
 		if fight.first < 0:
 			fight.first = now
+			if run.dmg.is_empty() and run.heal.is_empty():
+				run.t0 = now
 		if e.kind == "heal":
 			heals.append({"e": e, "at": now, "to": [fight, run]})
 			continue
@@ -135,6 +154,8 @@ func feed(s: Dictionary, acts, now: float) -> void:
 			hot = {"e": e, "rank": rank, "at": now, "best": best and not e.get("eat", false)}
 		_hit(e.who, e.total, e.types)
 		fight.hits += 1
+		if e.ko > 0:
+			_add(run.ko, e.who, e.ko)
 		for t in [fight, run]:
 			if not e.get("eat", false) and e.total > t.best.get("total", 0.0):
 				t.best = e
@@ -142,11 +163,16 @@ func feed(s: Dictionary, acts, now: float) -> void:
 	if fight.end < 0 and fight.first >= 0 and not s.battle_ongoing:
 		fight.end = now
 		fight.wipe = s.game_over_active
+		if fight.wipe or _last_floor():
+			_over(fight.wipe, now)
+	if run.over != "" and now - fight.end > HOLD:
+		_write_down()
 	team = {}
 	for i in range(1, mini(11, s.playeramount if s.playeramount > 0 else 11) + 1):
 		var a = s.actors.get(str(i))
 		if a != null and str(a.get("name", "")) != "":
 			team[a.name] = {"unit": str(a.get("unit", "")), "ko": a.get("maxhp", 0) > 0 and s.hp[str(i)] <= 0}
+			run.units[a.name] = team[a.name].unit
 	if wanted == null and fight.first >= 0:
 		var g = get_node_or_null("/root/Global")
 		wanted = g != null and g.get("single_player_mode") == true
@@ -155,6 +181,30 @@ func feed(s: Dictionary, acts, now: float) -> void:
 		_fit()
 		_remember()
 		view.queue_redraw()
+
+func _last_floor() -> bool:
+	return fight.stages > 0 and int(fight.key.get_slice(" ", 1)) >= fight.stages
+
+func _over(wipe: bool, now: float) -> void:
+	if run.over == "":
+		run.over = "WIPE" if wipe else "CLEARED" if _last_floor() else "ENDED"
+		run.end = fight.end if fight.end >= 0 else now
+		run.floor = int(fight.key.get_slice(" ", 1))
+		run.stages = fight.stages
+
+# One finished run for the web page runs.html
+func _write_down() -> void:
+	if run.written or run.dmg.is_empty():
+		return
+	run.written = true
+	var rows := _rank(run, true).map(func(r):
+		var types := {}
+		for k in r.types:
+			types[k] = roundi(r.types[k])
+		return {"n": r.n, "unit": r.unit, "part": snappedf(r.part, 0.0001), "dmg": roundi(r.dmg), "heal": roundi(r.heal), "taken": roundi(r.taken), "ko": roundi(run.ko.get(r.n, 0)), "types": types})
+	var best = null if run.best.is_empty() else {"who": run.best.who, "skill": run.best.skill, "total": roundi(run.best.total)}
+	runs.append("RUN(%s)" % JSON.stringify({"at": Time.get_datetime_string_from_system(false, true).left(16), "ff": run.of, "ng": run.ng, "floor": run.floor, "stages": run.stages,
+		"over": run.over, "min": maxi(1, roundi((run.end - run.t0) / 60)), "best": best, "rows": rows}))
 
 # A heal only counts for the HP really given back
 func _settle(now: float) -> void:
@@ -188,13 +238,19 @@ func _supports(procs: Dictionary, now: float) -> void:
 func seconds(now: float) -> float:
 	return maxf(1.0, (fight.end if fight.end >= 0 else now) - fight.first) if fight.first >= 0 else 0.0
 
-# Between two fights: the whole run, as the average share of each player per floor
+# Between two fights: the whole run, as the average share of each player per floor. Before the first hit of a run: the run before
+func whole_run() -> Dictionary:
+	return last if run.dmg.is_empty() else run
+
 func between(now: float) -> bool:
-	return not run.dmg.is_empty() and (fight.first < 0 or (fight.end >= 0 and now - fight.end > HOLD))
+	return not whole_run().is_empty() and (fight.first < 0 or (fight.end >= 0 and now - fight.end > HOLD))
 
 func ranking(now: float) -> Array:
 	var whole := between(now)
-	var t := run if whole else fight
+	return _rank(whole_run() if whole else fight, whole).slice(0, 12)
+
+func _rank(t: Dictionary, whole: bool) -> Array:
+	var units: Dictionary = t.units if whole else run.units
 	var sum := 0.0
 	for n in t.dmg:
 		sum += t.dmg[n]
@@ -203,9 +259,9 @@ func ranking(now: float) -> Array:
 		if out.any(func(r): return r.n == n):
 			continue
 		out.append({"n": n, "dmg": t.dmg.get(n, 0.0), "heal": t.heal.get(n, 0.0), "taken": t.taken.get(n, 0.0), "types": t.types.get(n, {}),
-			"unit": team.get(n, {}).get("unit", ""), "ko": not whole and fight.end < 0 and team.get(n, {}).get("ko", false), "part": _share(t, n) if whole else t.dmg.get(n, 0.0) / maxf(1.0, sum)})
+			"unit": units.get(n, ""), "ko": not whole and fight.end < 0 and team.get(n, {}).get("ko", false), "part": _share(t, n) if whole else t.dmg.get(n, 0.0) / maxf(1.0, sum)})
 	out.sort_custom(func(a, b): return a.part > b.part if a.part != b.part else a.heal > b.heal if a.heal != b.heal else a.n < b.n)
-	return out.slice(0, 12)
+	return out
 
 func _share(t: Dictionary, n: String) -> float:
 	var s := 0.0
@@ -235,6 +291,7 @@ func _paint() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	var secs := maxf(1.0, seconds(now))
 	var whole := between(now)
+	var per := 1.0 if whole or total else secs
 	var rows := ranking(now)
 	var sum := 0.0
 	var top_heal := 1.0
@@ -245,14 +302,16 @@ func _paint() -> void:
 		top_taken = maxf(top_taken, r.taken)
 	var dim := Color(look.text, 0.7)
 	view.draw_rect(Rect2(0, 0, W, HEAD + ROW * 40), look.bg)
-	var where: String = run_of + " run" if whole else fight.key + ("/%d" % fight.stages if fight.stages > 0 else "")
+	var of := whole_run() if whole else {}
+	var over: bool = whole and of.over != ""
+	var where: String = of.of + (" run over" if over else " run") if whole else fight.key + ("/%d" % fight.stages if fight.stages > 0 else "")
 	_text(where, 12, 27, 19, look.accent)
 	if whole:
-		_text("avg share per floor", 22 + _wide(where, 19), 26, 14, dim)
+		_text("floor %d" % of.floor + ("/%d" % of.stages if of.stages > 0 else "") if over else "avg share per floor", 22 + _wide(where, 19), 26, 14, dim)
 	else:
 		_text("%d:%02d" % [int(seconds(now)) / 60, int(seconds(now)) % 60], 24 + _wide(where, 19), 27, 20, look.text)
-	var unit := "DMG" if whole else "DPS"
-	var all := short(sum if whole else sum / secs)
+	var unit := "DMG" if whole or total else "DPS"
+	var all := short(sum / per)
 	_text(unit, W - 12 - _wide(unit, 14), 27, 14, dim)
 	_text(all, W - 18 - _wide(unit, 14) - _wide(all, 21), 27, 21, look.text)
 	_note(now, whole, rows)
@@ -260,7 +319,7 @@ func _paint() -> void:
 		var r = rows[i]
 		var y := HEAD + i * ROW
 		var healer: bool = r.dmg <= 0 and r.heal > 0
-		var c: Color = look.tank if TANK.has(_base(r.unit, TANK)) else look.heal if healer or HEAL.has(_base(r.unit, HEAL)) else look.dps
+		var c: Color = TYPES.dot if r.n == "Dots" and r.unit == "" else look.tank if TANK.has(_base(r.unit, TANK)) else look.heal if healer or HEAL.has(_base(r.unit, HEAL)) else look.dps
 		var size_of: float = r.heal / top_heal if healer else r.part / rows[0].part if rows[0].part > 0 else 0.0
 		var ink := Color(look.text, 0.55 if r.ko else 1.0)
 		view.draw_rect(Rect2(12, y, W - 24, 37), Color(look.text, 0.09))
@@ -282,13 +341,13 @@ func _paint() -> void:
 		if sup:
 			right = _tag(badge[r.n].text, right, y + 7, 15, look.accent)
 		elif r.dmg > 0:
-			var big := pct if whole else short(r.dmg / secs)
+			var big := pct if whole else short(r.dmg / per)
 			var small := short(r.dmg) if whole else pct
 			_text(small, right - _wide(small, 15), y + 25, 15, Color(ink, ink.a * 0.8))
 			right -= (56 if whole else 40) + _wide(big, 21)
 			_text(big, right, y + 26, 21, ink)
 		else:
-			var v := "+" + short(r.heal if whole else r.heal / secs) if healer else "–"
+			var v := "+" + short(r.heal / per) if healer else "–"
 			right -= _wide(v, 21)
 			_text(v, right, y + 26, 21, look.heal.lightened(0.5) if healer else dim)
 		if r.ko:
@@ -312,9 +371,10 @@ func _note(now: float, whole: bool, rows: Array) -> void:
 	if not said.is_empty() and now - said.at < 4:
 		_text(said.text, x, 52, 15, look.text)
 		return
-	var best: Dictionary = run.best if whole else fight.best
+	var of := whole_run() if whole else {}
+	var best: Dictionary = of.best if whole else fight.best
 	if whole or fight.end >= 0:
-		var head := ("WIPE · " if fight.wipe else "") + "Best hit " if whole else ("WIPE" if fight.wipe else "CLEAR") + " · "
+		var head: String = (of.over + " · " if of.over in ["WIPE", "CLEARED"] else "") + "Best hit " if whole else ("WIPE" if fight.wipe else "CLEAR") + " · "
 		if not best.is_empty():
 			_text(head, x, 52, 15, Color(look.text, 0.7))
 			_text("%s %s %s" % [best.who, best.skill, short(best.total)], x + _wide(head, 15), 52, 15, look.accent)
@@ -419,6 +479,10 @@ func _load_look() -> void:
 					look[m.get_string(1)] = Color(n[0] / 255, n[1] / 255, n[2] / 255)
 
 func _clicked(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and event.position.y < 34 and event.position.x > W * 0.6:
+		total = not total
+		said = {"at": Time.get_ticks_msec() / 1000.0, "text": "Damage done" if total else "Damage per second"}
+		view.queue_redraw()
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		on_top = not on_top
 		if owned: # no longer attached: Windows lists a window in the taskbar only when it opens, so it opens again at the same place
@@ -448,6 +512,7 @@ func _show_or_hide() -> void:
 		var cfg := ConfigFile.new()
 		if cfg.load(dir.path_join("live/window.cfg")) == OK:
 			on_top = cfg.get_value("window", "on_top", true) == true
+			total = cfg.get_value("window", "total", false) == true
 			var p = cfg.get_value("window", "place", Rect2i())
 			if p is Rect2i and p.size.x >= 200 and _on_screen(p):
 				place = [p.position, p.size.x]
@@ -464,7 +529,7 @@ func _show_or_hide() -> void:
 	_front()
 	if not typing.is_empty() and typing[0] != get_window_id():
 		DisplayServer.window_move_to_foreground(typing[0])
-	place = [position, size.x, on_top]
+	place = [position, size.x, on_top, total]
 
 func _on_screen(p: Rect2i) -> bool:
 	for i in DisplayServer.get_screen_count():
@@ -494,18 +559,19 @@ func _beside_game() -> Vector2i:
 
 # Keeps the place chosen by the player for the next time
 func _remember() -> void:
-	var now := [position, size.x, on_top]
+	var now := [position, size.x, on_top, total]
 	if now == place or mode != MODE_WINDOWED:
 		return
 	place = now
 	var cfg := ConfigFile.new()
 	cfg.set_value("window", "place", Rect2i(position, size))
 	cfg.set_value("window", "on_top", on_top)
+	cfg.set_value("window", "total", total)
 	cfg.save(dir.path_join("live/window.cfg"))
 
-# As tall as the party, at the width chosen by the player
+# As tall as the list on screen, at the width chosen by the player
 func _fit() -> void:
-	var n := maxi(team.size(), 1)
+	var n := maxi(maxi(1, team.size()), 0 if fight.is_empty() else ranking(Time.get_ticks_msec() / 1000.0).size())
 	if n == fitted or mode != MODE_WINDOWED:
 		return
 	var k: float = size.x / W if fitted > 0 else place[1] / W if not place.is_empty() else maxf(1.0, DisplayServer.screen_get_dpi() / 96.0)
