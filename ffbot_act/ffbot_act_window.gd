@@ -1,0 +1,514 @@
+extends Window
+## FFBot ACT: the damage meter in a window opened by the game itself, like the solo chat: no OBS and no web browser needed.
+## Opens by itself in solo mode. F9 shows or hides it, in every mode. Right click: always in front, or only in front of the game.
+## It follows theme.css and custom.css, and remembers its place in live/window.cfg.
+## READ ONLY: it never changes the game, the fights or the save files, and it sends nothing over the network.
+const TANK := ["Amarant","Auron","Auron Young","Babus","Balthier","Barbariccia","Barret","Basch","Cait Sith","Chocobo Black","Cid 4","Cid Randell","Cyan","Dangerniel","Domino","Esquie","Exdeath","Firion","Galuf","Ghido","Gladio","Guy","Ingus","Ozma","Quina","Raijin","Rude","Sabin","Shadow","Snow","Squall","Squall Space","Steiner","Thancred","Umaro","Wol","Zack"] # these four are filled by build.mjs from the web page, so both always agree
+const HEAL := ["Aeris","Bartz","Chocobo","Eiko","Garnet","Hope","Minwu","Ovelia","Porom","Pupu","Rinoa","Rosa","Shana","Solanin"]
+const MARK := {"Burn":["#ff8a5c","M8 1c1 3 4.500 4.600 4.500 8.600a4.500 4.500 0 0 1-9 0c0-1.800.8-2.800 1.700-3.700.2 1.100.7 1.700 1.400 1.800C6.300 5.200 6.800 3 8 1z"],"Poison":["#b6e05a","M8 1.500c2 3.500 4.500 6 4.500 8.700a4.500 4.500 0 0 1-9 0C3.500 7.500 6 5 8 1.500z"],"Freeze":["#8fd8ff","M7 1h2v4l3-2 1 1.700L10 6.500V8l3.500 2-1 1.700L9 9.800V15H7V9.800l-3.500 1.900-1-1.700L6 8V6.500L3 4.700 4 3l3 2z"],"paralysis":["#ffe066","M9.500 1l-6 8h4l-1 6 6-8h-4z"],"petrify":["#d9c3a0","M5 2h6l4 6-4 6H5L1 8z"],"sleep":["#b9b4ff","M4 3h8v2l-5 6h5v2H4v-2l5-6H4z"],"haste":["#ff9fc4","M2 3l5 5-5 5zM8 3l5 5-5 5z"],"stop":["#e8ecf2","M3 3h4v10H3zM9 3h4v10H9z"],"oil":["#d0a45c","M8 1.500c2 3.500 4.500 6 4.500 8.700a4.500 4.500 0 0 1-9 0C3.500 7.500 6 5 8 1.500z"]} # status: [color, drawing]
+const SUP := {"Unsung Hero":9,"Twisted Hero":10,"Sacrifice":15,"Affinity":"+8% HP","Mist Sanctum":"","Supportive":"","Synergist":"","Rescue":null,"Comeback":null} # support talents
+const W := 320.0
+const HEAD := 64.0
+const ROW := 39.0
+const HOLD := 5.0 # seconds before the run totals replace a finished fight
+const TYPES := {"p": Color("ff9f43"), "m": Color("9c8cff"), "dot": Color("3ddc84")}
+var look := {"bg": Color("141922"), "text": Color("f2f5fa"), "accent": Color("5cc8ff"), "dps": Color("d9484f"), "tank": Color("3d7be0"), "heal": Color("2fa36b")}
+var dir := ""
+var view = Control.new()
+var font := SystemFont.new()
+var fight := {}
+var run := {}
+var run_of := ""
+var team := {} # name: {unit, ko}
+var last_id := 0
+var was := {"dots": {}, "taken": {}, "procs": null, "hp": {}}
+var gains := []
+var heals := []
+var active := []
+var badge := {}
+var hot := {}
+var said := {}
+var pictures := {}
+var wanted = null # null: not decided yet, then true or false (F9, or the close button)
+var on_top := true
+var owned := false # attached to the game window
+var place := []
+var key_down := false
+var fitted := 0
+
+func _init() -> void:
+	visible = false
+	set("force_native", true) # a real window beside the game, without touching the game's own window settings
+
+func _ready() -> void:
+	title = "FFBot ACT"
+	font.font_names = PackedStringArray(["Bahnschrift", "Segoe UI", "sans-serif"])
+	font.font_weight = 700
+	font.font_stretch = 85
+	content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS # drag a corner: everything grows with the window
+	content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP_WIDTH
+	add_child(view)
+	view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	view.draw.connect(_paint)
+	view.gui_input.connect(_clicked)
+	close_requested.connect(func(): wanted = false; hide())
+	_load_look()
+
+func _process(_delta: float) -> void:
+	var down := Input.is_key_pressed(KEY_F9)
+	if down and not key_down:
+		wanted = not visible or mode == MODE_MINIMIZED
+		_show_or_hide()
+	key_down = down
+
+func _tally() -> Dictionary:
+	return {"dmg": {}, "heal": {}, "taken": {}, "types": {}, "sup": {}, "floors": {}, "best": {}}
+
+func _add(to: Dictionary, who: String, n: float) -> void:
+	to[who] = to.get(who, 0.0) + n
+
+func _hit(who: String, d: float, types: Dictionary) -> void:
+	var stage := int(fight.key.get_slice(" ", 1))
+	for t in [fight, run]:
+		_add(t.dmg, who, d)
+		if not t.floors.has(stage):
+			t.floors[stage] = {}
+		_add(t.floors[stage], who, d)
+		if not t.types.has(who):
+			t.types[who] = {}
+		for k in types:
+			_add(t.types[who], k, types[k])
+
+# What was added to a running total of ffbot_act_log.gd since the last look
+func _news(name: String, now_: Dictionary) -> Dictionary:
+	var out := {}
+	for n in now_:
+		var d: float = now_[n] - was[name].get(n, 0)
+		if d != 0:
+			out[n] = d if d > 0 else now_[n]
+	was[name] = now_.duplicate()
+	return out
+
+## s: the fight state of ffbot_act_state.gd, twice a second. acts: the node of ffbot_act_log.gd
+func feed(s: Dictionary, acts, now: float) -> void:
+	if acts == null or acts.get("tt") == null or not is_instance_valid(acts.tt):
+		return
+	var key := " ".join(acts._floor().split(" ", false))
+	if fight.is_empty() or fight.key != key or (fight.wipe and s.battle_ongoing and not s.game_over_active):
+		if run_of != key.get_slice(" ", 0) or key.ends_with(" 1"):
+			run_of = key.get_slice(" ", 0)
+			run = _tally()
+		fight = _tally()
+		fight.merge({"key": key, "stages": s.stages, "first": -1.0, "end": -1.0, "wipe": false, "hits": 0})
+		gains = []
+		heals = []
+		hot = {}
+		was.hp = {}
+	for i in range(1, 12):
+		var id := str(i)
+		if s.actors.has(id) and was.hp.has(id) and s.hp[id] > was.hp[id]:
+			gains.append({"d": s.hp[id] - was.hp[id], "at": now, "n": s.actors[id].name})
+	was.hp = s.hp
+	var lost := _news("taken", acts.taken)
+	for n in lost:
+		_add(fight.taken, n, lost[n])
+		_add(run.taken, n, lost[n])
+	var burnt := _news("dots", acts.dot_dmg)
+	for n in burnt:
+		_hit(n, burnt[n], {"dot": burnt[n]})
+	active = acts._active()
+	_supports(acts.procs, now)
+	for e in acts.events:
+		if e.id <= last_id:
+			continue
+		last_id = e.id
+		if e.foe:
+			continue
+		if fight.first < 0:
+			fight.first = now
+		if e.kind == "heal":
+			heals.append({"e": e, "at": now, "to": [fight, run]})
+			continue
+		var best: bool = fight.hits >= 5 and e.total > fight.best.get("total", 0.0)
+		var rank := 3 if e.ko > 0 else 2 if e.lb else 1 if best else 0
+		if rank > 0 and (hot.is_empty() or now - hot.at > 1.2 or rank >= hot.rank):
+			hot = {"e": e, "rank": rank, "at": now, "best": best and not e.get("eat", false)}
+		_hit(e.who, e.total, e.types)
+		fight.hits += 1
+		for t in [fight, run]:
+			if not e.get("eat", false) and e.total > t.best.get("total", 0.0):
+				t.best = e
+	_settle(now)
+	if fight.end < 0 and fight.first >= 0 and not s.battle_ongoing:
+		fight.end = now
+		fight.wipe = s.game_over_active
+	team = {}
+	for i in range(1, mini(11, s.playeramount if s.playeramount > 0 else 11) + 1):
+		var a = s.actors.get(str(i))
+		if a != null and str(a.get("name", "")) != "":
+			team[a.name] = {"unit": str(a.get("unit", "")), "ko": a.get("maxhp", 0) > 0 and s.hp[str(i)] <= 0}
+	if wanted == null and fight.first >= 0:
+		var g = get_node_or_null("/root/Global")
+		wanted = g != null and g.get("single_player_mode") == true
+		_show_or_hide()
+	if visible and mode != MODE_MINIMIZED:
+		_fit()
+		_remember()
+		view.queue_redraw()
+
+# A heal only counts for the HP really given back
+func _settle(now: float) -> void:
+	gains = gains.filter(func(g): return g.d > 0 and now - g.at < 5)
+	while not heals.is_empty() and now - heals[0].at >= 1:
+		var h = heals.pop_front()
+		var left: float = h.e.total
+		var most: float = left / maxi(1, h.e.targets)
+		var by := {}
+		for g in gains:
+			var x := minf(minf(g.d, most - by.get(g.n, 0.0)), left)
+			if x > 0:
+				g.d -= x
+				left -= x
+				_add(by, g.n, x)
+		if left < h.e.total:
+			for t in h.to:
+				_add(t.heal, h.e.who, h.e.total - left)
+
+func _supports(procs: Dictionary, now: float) -> void:
+	for n in procs if was.procs != null else {}:
+		for k in procs[n]:
+			var d: int = procs[n][k] - was.procs.get(n, {}).get(k, 0)
+			if d <= 0 or SUP.get(k) == null:
+				continue
+			_add(fight.sup, n + k, d)
+			var v = SUP[k]
+			badge[n] = {"at": now, "text": k + (" +%d%%" % roundi(100 * (pow(1 + v / 100.0, fight.sup[n + k]) - 1)) if not v is String else " " + v if v != "" else "")}
+	was.procs = procs.duplicate(true)
+
+func seconds(now: float) -> float:
+	return maxf(1.0, (fight.end if fight.end >= 0 else now) - fight.first) if fight.first >= 0 else 0.0
+
+# Between two fights: the whole run, as the average share of each player per floor
+func between(now: float) -> bool:
+	return not run.dmg.is_empty() and (fight.first < 0 or (fight.end >= 0 and now - fight.end > HOLD))
+
+func ranking(now: float) -> Array:
+	var whole := between(now)
+	var t := run if whole else fight
+	var sum := 0.0
+	for n in t.dmg:
+		sum += t.dmg[n]
+	var out := []
+	for n in (t.dmg.keys() + t.heal.keys() if whole else team.keys() + t.dmg.keys()):
+		if out.any(func(r): return r.n == n):
+			continue
+		out.append({"n": n, "dmg": t.dmg.get(n, 0.0), "heal": t.heal.get(n, 0.0), "taken": t.taken.get(n, 0.0), "types": t.types.get(n, {}),
+			"unit": team.get(n, {}).get("unit", ""), "ko": not whole and fight.end < 0 and team.get(n, {}).get("ko", false), "part": _share(t, n) if whole else t.dmg.get(n, 0.0) / maxf(1.0, sum)})
+	out.sort_custom(func(a, b): return a.part > b.part if a.part != b.part else a.heal > b.heal if a.heal != b.heal else a.n < b.n)
+	return out.slice(0, 12)
+
+func _share(t: Dictionary, n: String) -> float:
+	var s := 0.0
+	var mine := []
+	for f in t.floors:
+		if t.floors[f].has(n):
+			var all := 0.0
+			for x in t.floors[f].values():
+				all += x
+			s += t.floors[f][n] / maxf(1.0, all)
+			mine.append(f)
+	if mine.is_empty():
+		return 0.0
+	var seen: int = t.floors.keys().filter(func(f): return f >= mine.min() and f <= mine.max()).size()
+	return s / maxi(seen, mini(5, t.floors.size()))
+
+func marks(n: String) -> Array:
+	var o := {}
+	for a in active:
+		if a.who == n and MARK.has(a.k):
+			o[a.k] = o.get(a.k, 0.0) + a.v if a.k[0] != a.k[0].to_lower() else maxf(o.get(a.k, 0.0), a.v)
+	return MARK.keys().filter(func(k): return o.has(k)).slice(0, 3).map(func(k): return [k, o[k]])
+
+func _paint() -> void:
+	if fight.is_empty():
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	var secs := maxf(1.0, seconds(now))
+	var whole := between(now)
+	var rows := ranking(now)
+	var sum := 0.0
+	var top_heal := 1.0
+	var top_taken := 1.0
+	for r in rows:
+		sum += r.dmg
+		top_heal = maxf(top_heal, r.heal)
+		top_taken = maxf(top_taken, r.taken)
+	var dim := Color(look.text, 0.7)
+	view.draw_rect(Rect2(0, 0, W, HEAD + ROW * 40), look.bg)
+	var where: String = run_of + " run" if whole else fight.key + ("/%d" % fight.stages if fight.stages > 0 else "")
+	_text(where, 12, 27, 19, look.accent)
+	if whole:
+		_text("avg share per floor", 22 + _wide(where, 19), 26, 14, dim)
+	else:
+		_text("%d:%02d" % [int(seconds(now)) / 60, int(seconds(now)) % 60], 24 + _wide(where, 19), 27, 20, look.text)
+	var unit := "DMG" if whole else "DPS"
+	var all := short(sum if whole else sum / secs)
+	_text(unit, W - 12 - _wide(unit, 14), 27, 14, dim)
+	_text(all, W - 18 - _wide(unit, 14) - _wide(all, 21), 27, 21, look.text)
+	_note(now, whole, rows)
+	for i in rows.size():
+		var r = rows[i]
+		var y := HEAD + i * ROW
+		var healer: bool = r.dmg <= 0 and r.heal > 0
+		var c: Color = look.tank if TANK.has(_base(r.unit, TANK)) else look.heal if healer or HEAL.has(_base(r.unit, HEAL)) else look.dps
+		var size_of: float = r.heal / top_heal if healer else r.part / rows[0].part if rows[0].part > 0 else 0.0
+		var ink := Color(look.text, 0.55 if r.ko else 1.0)
+		view.draw_rect(Rect2(12, y, W - 24, 37), Color(look.text, 0.09))
+		view.draw_rect(Rect2(12, y, (W - 24) * size_of, 37), Color(c, 0.13 if r.ko else 0.42))
+		if r.dmg > 0: # kinds of damage, under the bar
+			var x := 12.0
+			view.draw_rect(Rect2(x, y + 33, (W - 24) * size_of, 4), Color("8d867a"))
+			for k in TYPES:
+				var w: float = (W - 24) * size_of * minf(1.0, r.types.get(k, 0.0) / r.dmg)
+				view.draw_rect(Rect2(x, y + 33, w, 4), TYPES[k])
+				x += w
+		view.draw_rect(Rect2(12, y, 4, 37), c)
+		var tex = _portrait(r.unit)
+		if tex != null:
+			view.draw_texture_rect(tex, Rect2(19, y + 1, 32, 32), false, Color(0.6, 0.6, 0.6, 0.6) if r.ko else Color.WHITE)
+		var right := W - 19
+		var pct := "%d%%" % roundi(r.part * 100) if r.part >= 0.005 else "<1%"
+		var sup: bool = badge.has(r.n) and now - badge[r.n].at < 3 and fight.end < 0 and not whole
+		if sup:
+			right = _tag(badge[r.n].text, right, y + 7, 15, look.accent)
+		elif r.dmg > 0:
+			var big := pct if whole else short(r.dmg / secs)
+			var small := short(r.dmg) if whole else pct
+			_text(small, right - _wide(small, 15), y + 25, 15, Color(ink, ink.a * 0.8))
+			right -= (56 if whole else 40) + _wide(big, 21)
+			_text(big, right, y + 26, 21, ink)
+		else:
+			var v := "+" + short(r.heal if whole else r.heal / secs) if healer else "–"
+			right -= _wide(v, 21)
+			_text(v, right, y + 26, 21, look.heal.lightened(0.5) if healer else dim)
+		if r.ko:
+			right -= 36
+			view.draw_rect(Rect2(right, y + 7, 29, 21), Color("c62828"))
+			_text("KO", right + 5, y + 23, 15, Color.WHITE)
+		elif not sup and not whole and r.taken > 0 and r.taken == top_taken:
+			var v := "−" + short(r.taken)
+			right -= 7 + _wide(v, 16)
+			_text(v, right, y + 25, 16, look.dps.lightened(0.55))
+		if not (whole or sup or r.ko or fight.end >= 0):
+			right = _icons(marks(r.n), right, y + 7)
+		var n: String = r.n
+		while n.length() > 1 and _wide(n, 19) > right - 62:
+			n = n.left(-1)
+		_text(n, 56, y + 25, 19, ink)
+
+# Second line: the last big hit, the best one once the fight is over, else the kinds of damage of the party
+func _note(now: float, whole: bool, rows: Array) -> void:
+	var x := 12.0
+	if not said.is_empty() and now - said.at < 4:
+		_text(said.text, x, 52, 15, look.text)
+		return
+	var best: Dictionary = run.best if whole else fight.best
+	if whole or fight.end >= 0:
+		var head := ("WIPE · " if fight.wipe else "") + "Best hit " if whole else ("WIPE" if fight.wipe else "CLEAR") + " · "
+		if not best.is_empty():
+			_text(head, x, 52, 15, Color(look.text, 0.7))
+			_text("%s %s %s" % [best.who, best.skill, short(best.total)], x + _wide(head, 15), 52, 15, look.accent)
+	elif not hot.is_empty() and now - hot.at < 3:
+		var e = hot.e
+		_text(e.who, x, 52, 15, look.accent)
+		x += _wide(e.who + " ", 15)
+		var t := "%s %s" % [e.skill, short(e.total)]
+		_text(t, x, 52, 15, look.text)
+		x += _wide(t, 15) + 8
+		var kind := "MAG" if e.types.get("m", 0.0) > e.total / 2 else "PHYS" if e.types.get("p", 0.0) > e.total / 2 else ""
+		for tag in [[kind, TYPES.m if kind == "MAG" else TYPES.p], ["LB" if e.lb else "", look.accent], ["" if e.ko < 1 else "KO" if e.ko == 1 else "KO x%d" % e.ko, look.dps], ["BEST HIT" if hot.best and e.ko < 1 and not e.lb else "", look.accent]]:
+			if tag[0] != "" and x + _wide(tag[0], 13) < W - 24:
+				x += _wide(tag[0], 13) + 12
+				_tag(tag[0], x, 38, 13, tag[1])
+				x += 6
+	else:
+		var all := {}
+		var sum := 0.0
+		for r in rows:
+			sum += r.dmg
+			for k in r.types:
+				_add(all, k, r.types[k])
+		for k in TYPES if sum > 0 else {}:
+			view.draw_rect(Rect2(x, 41, 11, 11), TYPES[k])
+			var t := "%s %d%%" % [{"p": "PHYS", "m": "MAG", "dot": "DOT"}[k], roundi(100 * all.get(k, 0.0) / sum)]
+			_text(t, x + 16, 52, 15, Color(look.text, 0.7))
+			x += 30 + _wide(t, 15)
+
+# A word in a frame that ends at x. Returns where it starts
+func _tag(t: String, x: float, y: float, px: int, c: Color) -> float:
+	var w := _wide(t, px) + 12
+	view.draw_rect(Rect2(x - w, y, w, px + 7), c)
+	view.draw_rect(Rect2(x - w + 1, y + 1, w - 2, px + 5), Color("0e0c10"))
+	_text(t, x - w + 6, y + px + 1, px, Color.WHITE)
+	return x - w
+
+func _icons(on: Array, right: float, y: float) -> float:
+	for i in range(on.size() - 1, -1, -1):
+		var k: String = on[i][0]
+		var c := Color(MARK[k][0])
+		var counted := k[0] != k[0].to_lower() # Burn, Poison, Freeze: damage per turn. The others: time left
+		var t := short(on[i][1]) if counted and on.size() < 2 else ""
+		var w := 22 + (_wide(t, 14) + 4 if t != "" else 0.0)
+		right -= w + 4
+		view.draw_rect(Rect2(right, y, w, 22), Color(0.03, 0.02, 0.03, 0.72))
+		var tex = _drawing(k)
+		if tex != null:
+			view.draw_texture_rect(tex, Rect2(right + 3, y + 3, 16, 16), false, Color.WHITE)
+		if t != "":
+			_text(t, right + 21, y + 16, 14, c)
+		if not counted:
+			view.draw_rect(Rect2(right, y + 20, w * on[i][1], 2), c)
+	return right
+
+func _text(t: String, x: float, y: float, px: int, c: Color) -> void:
+	view.draw_string(font, Vector2(x, y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, px, c)
+
+func _wide(t: String, px: int) -> float:
+	return font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+
+static func short(v: float) -> String:
+	v = absf(v)
+	for u in [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]]:
+		if v >= u[0]:
+			var x: float = v / u[0]
+			return ("%.2f" if x < 10 else "%.1f" if x < 100 else "%.0f") % x + u[1]
+	return str(roundi(v))
+
+# "Bartz Mage" uses the entry of "Bartz" when it has none of its own
+func _base(unit: String, list: Array) -> String:
+	return unit if list.has(unit) else unit.left(unit.rfind(" ")) if unit.contains(" ") else unit
+
+func _drawing(k: String):
+	if not pictures.has("*" + k):
+		var img := Image.new()
+		var svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><path fill=\"%s\" d=\"%s\"/></svg>" % MARK[k]
+		pictures["*" + k] = ImageTexture.create_from_image(img) if img.load_svg_from_string(svg, 4.0) == OK else null
+	return pictures["*" + k]
+
+func _portrait(unit: String):
+	if not pictures.has(unit):
+		var slug := RegEx.create_from_string("[^a-z0-9]+").sub(unit.to_lower(), "-", true).trim_prefix("-").trim_suffix("-")
+		var f := dir.path_join("ffbot-heroes/%s.webp" % slug)
+		if not FileAccess.file_exists(f) and slug.contains("-"):
+			f = dir.path_join("ffbot-heroes/%s.webp" % slug.left(slug.rfind("-")))
+		var img = Image.load_from_file(f) if slug != "" and FileAccess.file_exists(f) else null
+		pictures[unit] = ImageTexture.create_from_image(img) if img != null else null
+	return pictures[unit]
+
+func _load_look() -> void:
+	var re := RegEx.create_from_string("--(bg|text|accent|dps|tank|heal):\\s*(#[0-9a-fA-F]{6}|rgba?\\([^)]*\\))")
+	for f in ["theme.css", "custom.css"]:
+		var css := RegEx.create_from_string("(?s)/\\*.*?\\*/").sub(FileAccess.get_file_as_string(dir.path_join(f)), "", true)
+		for m in re.search_all(css):
+			var v := m.get_string(2)
+			if v.begins_with("#"):
+				look[m.get_string(1)] = Color(v)
+			else:
+				var n := v.get_slice("(", 1).split_floats(",")
+				if n.size() >= 3:
+					look[m.get_string(1)] = Color(n[0] / 255, n[1] / 255, n[2] / 255)
+
+func _clicked(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		on_top = not on_top
+		if owned: # no longer attached: Windows lists a window in the taskbar only when it opens, so it opens again at the same place
+			_remember()
+			hide.call_deferred()
+			_show_or_hide.call_deferred()
+		else:
+			_front()
+		said = {"at": Time.get_ticks_msec() / 1000.0, "text": "Always in front" if on_top else "In front of the game only"}
+		view.queue_redraw()
+
+# Always in front, or attached to the game: Windows keeps a window above another one only when it is owned by it, and the engine
+# does that for "exclusive" windows alone. Asked to the display server and not to the node, so the game keeps its mouse and keyboard.
+func _front() -> void:
+	set("minimize_disabled", not on_top) # an attached window has no place in the taskbar: it follows the game
+	always_on_top = on_top
+	if not on_top and not owned and not is_embedded():
+		DisplayServer.window_set_transient(get_window_id(), DisplayServer.MAIN_WINDOW_ID)
+		DisplayServer.window_set_exclusive(get_window_id(), true)
+		owned = true
+
+func _show_or_hide() -> void:
+	if not wanted:
+		hide()
+		return
+	if place.is_empty():
+		var cfg := ConfigFile.new()
+		if cfg.load(dir.path_join("live/window.cfg")) == OK:
+			on_top = cfg.get_value("window", "on_top", true) == true
+			var p = cfg.get_value("window", "place", Rect2i())
+			if p is Rect2i and p.size.x >= 200 and _on_screen(p):
+				place = [p.position, p.size.x]
+	always_on_top = on_top
+	_fit()
+	initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE
+	position = place[0] if not place.is_empty() else _beside_game()
+	# An ordinary window, so it is in the taskbar and in Alt+Tab. It takes the keyboard when it opens: give it back to the game or its chat
+	var typing := Array(DisplayServer.get_window_list()).filter(func(id): return DisplayServer.window_is_focused(id))
+	mode = MODE_WINDOWED
+	if not visible: # a new window each time
+		owned = false
+		show()
+	_front()
+	if not typing.is_empty() and typing[0] != get_window_id():
+		DisplayServer.window_move_to_foreground(typing[0])
+	place = [position, size.x, on_top]
+
+func _on_screen(p: Rect2i) -> bool:
+	for i in DisplayServer.get_screen_count():
+		if DisplayServer.screen_get_usable_rect(i).encloses(Rect2i(p.position + Vector2i(20, 0), Vector2i(100, 40))):
+			return true
+	return false
+
+# Right of the game, else left, else over its top right corner. Never on another window of the game, such as the chat
+func _beside_game() -> Vector2i:
+	var main := DisplayServer.MAIN_WINDOW_ID
+	var at := DisplayServer.window_get_position_with_decorations(main)
+	var right := at.x + DisplayServer.window_get_size_with_decorations(main).x
+	var left := at.x
+	var screen := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen(main))
+	for id in DisplayServer.get_window_list():
+		if id != main and id != get_window_id():
+			var x := DisplayServer.window_get_position_with_decorations(id).x
+			var end := x + DisplayServer.window_get_size_with_decorations(id).x
+			if x >= right - 40:
+				right = maxi(right, end)
+			elif end <= left + 40:
+				left = mini(left, x)
+	var to := right + 8
+	if to + size.x > screen.end.x:
+		to = left - size.x - 8 if left - size.x - 8 >= screen.position.x else screen.end.x - size.x - 8
+	return Vector2i(to, DisplayServer.window_get_position(main).y)
+
+# Keeps the place chosen by the player for the next time
+func _remember() -> void:
+	var now := [position, size.x, on_top]
+	if now == place or mode != MODE_WINDOWED:
+		return
+	place = now
+	var cfg := ConfigFile.new()
+	cfg.set_value("window", "place", Rect2i(position, size))
+	cfg.set_value("window", "on_top", on_top)
+	cfg.save(dir.path_join("live/window.cfg"))
+
+# As tall as the party, at the width chosen by the player
+func _fit() -> void:
+	var n := maxi(team.size(), 1)
+	if n == fitted or mode != MODE_WINDOWED:
+		return
+	var k: float = size.x / W if fitted > 0 else place[1] / W if not place.is_empty() else maxf(1.0, DisplayServer.screen_get_dpi() / 96.0)
+	fitted = n
+	content_scale_size = Vector2i(int(W), int(HEAD + ROW * n + 6))
+	size = Vector2i(roundi(W * k), roundi((HEAD + ROW * n + 6) * k))

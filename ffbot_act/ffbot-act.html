@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- FFBot ACT 1.3: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+<!-- FFBot ACT 1.4: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
 FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody -->
 <html lang="en"><head><meta charset="utf-8"><title>FFBot ACT</title>
 <style>
@@ -62,7 +62,8 @@ header{ position:relative; display:flex; align-items:center; gap:12px; height:38
 .mini .r.ko em{ line-height:17px; font-size:13px; } .mini .r .sup{ margin:3px 0; font:700 14px/17px var(--font); } .mini .r .c b{ height:17px; font:700 13px/17px var(--font); } .mini .r .c svg{ width:13px; height:13px; }
 .mini #report{ grid-template-columns:199px 199px; gap:6px; } .mini #report div{ height:93px; padding:15px 8px 0 46px; } .mini #report img{ left:9px; top:17px; width:32px; height:32px; } .mini #report p{ font-size:13px; } .mini #report b{ font-size:18px; } .mini #report span{ font-size:14px; line-height:17px; white-space:normal; }
 .mini #report.tot{ grid-template-columns:repeat(3,130px); gap:6px 7px; } .mini #report.tot div{ padding:12px 6px 0 14px; } .mini #report.tot p{ font-size:12px; letter-spacing:.03em; } .mini #report.tot b{ font-size:20px; } .mini #report.tot span{ font-size:13px; white-space:nowrap; }
-.win{ background:#101318; } .win:has(#act[hidden])::before{ content:'Waiting for a fight. Is FFBot running?'; position:fixed; inset:0; display:grid; place-items:center; padding:0 40px; text-align:center; font:600 17px/26px var(--font); color:#8b95a5; }
+.win{ background:#101318; } .win:has(#act[hidden])::before,.win:not(:has(#act))::before{ content:'Waiting for a fight. Is FFBot running?'; position:fixed; inset:0; display:grid; place-items:center; padding:0 40px; text-align:center; font:600 17px/26px var(--font); color:#8b95a5; }
+.win:not(:has(#act))::before{ content:'The meter is in the small window. Keep this tab open, and close the window to bring it back here.'; } .win:not(:has(#act)) #pop{ display:none; }
 #pop{ position:fixed; left:12px; bottom:12px; padding:9px 16px; font:600 15px var(--font); color:#fff; background:#2a3340; border:1px solid #4a5768; border-radius:6px; cursor:pointer; } #pop:hover,#pop:focus-visible{ background:#38455a; }
 #new{ position:fixed; left:0; right:0; top:0; box-sizing:border-box; padding:0 10px; font:700 15px/28px var(--font); white-space:nowrap; color:#fff; background:#14171d; border-left:4px solid var(--accent); opacity:0; transition:opacity .4s; } #new.on{ opacity:1; }
 #key{ display:none; position:absolute; right:8px; top:59px; width:114px; font:600 14px/17px var(--font); white-space:nowrap; } .mini #key{ display:block; } .mini #report:not([hidden])+#key{ display:none; }
@@ -86,8 +87,11 @@ const FILES={}, LOCAL=location.protocol==='file:'&&!Q.has('demo')&&!Q.has('test'
 function ACT_FILE(f,o){ FILES[f]=o }
 function script(f){ return new Promise((r)=>{ if(!f.endsWith('.json')) return r(null)
   const s=document.createElement('script'); s.onload=s.onerror=()=>{ s.remove(); r(FILES[f]||null) }; s.src=LIVE+f.slice(0,-2)+'?'+Date.now(); document.head.append(s) }) }
+let VIEW=document, later=(f)=>setTimeout(f,500)
+if(LOCAL) try{
+  const w=new Worker(URL.createObjectURL(new Blob(['onmessage=()=>setTimeout(()=>postMessage(0),500)']))); later=(f)=>{ w.onmessage=f; w.postMessage(0) } }catch{}
 const MAX=12, HOLD=5, GRAPH=5, REPORT=15
-const $=(id)=>document.getElementById(id), slug=(n)=>String(n).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')
+const $=(id)=>VIEW.getElementById(id), slug=(n)=>String(n).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')
 const short=(n)=>{ n=Math.abs(+n||0); for(const [d,u] of [[1e12,'T'],[1e9,'B'],[1e6,'M'],[1e3,'K']]) if(n>=d) return (n/d).toFixed(n/d<10?2:n/d<100?1:0)+u; return String(Math.round(n)) }
 const role=(u)=>{ for(const n of [u,String(u).replace(/ [^ ]+$/,'')]){ if(TANK.has(n)) return 'tank'; if(HEAL.has(n)) return 'heal' } return 'dps' }
 const clock=(s)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`
@@ -133,7 +137,7 @@ function settle(now){
 
 let hot=null, acted=[]
 const PAGE=8, HOT=3, TYPE={ p:'PHYS', m:'MAG' }
-let fight=null, run=newTally(), runKey='', lastId=null, lastEv=null, heroes=new Map(), team=[], down=new Set(), prev=null, caster={}, turn=null
+let fight=null, prior=null, run=newTally(), runKey='', lastId=null, lastEv=null, heroes=new Map(), team=[], down=new Set(), prev=null, caster={}, turn=null
 let modTaken=null
 const hurt=(n,d)=>{ for(const t of [fight.tally,run]){ const w=person(t,n); w.taken=(w.taken||0)+d } }
 function takenFrom(now){
@@ -192,11 +196,12 @@ function closeRun(now,result){
 }
 const newFight=(key,now)=>({ key, t0:now, first:null, end:null, tally:newTally(), marks:[], loss:0, result:'' })
 function start(key,now){
-  const [ff,floor]=key.split(' ')
+  const [ff,floor]=key.split(' '); prior=fight
   if(runKey!==ff||+floor===1){
     if(fight&&runKey) closeRun(now-HOLD,fight.result==='WIPE'||!(+fight.key.split(' ')[1]>=fight.stages)?'WIPE':'CLEAR')
-    run=newTally(); runKey=ff
+    run=newTally(); runKey=ff; prior=null
   } else if(report&&report.run===run) report=null
+  if(prior&&!prior.end) prior.end=now
   fight=newFight(key,now); prev=null; hot=null; caster={}; turn=null; drops=[]; down=new Set()
 }
 function finish(now,result){
@@ -351,11 +356,12 @@ function paint(list,tot){
 }
 function snap(now){
   if(!fight||fight.first===null) return null
-  const secs=Math.max(1,(fight.end||now)-fight.first), sum=total(fight.tally)||1, avg=shares(run), who={}
+  const avg=shares(run), who={}
   const rank=(l)=>new Map(l.filter((x)=>x[1]>0).sort((a,b)=>b[1]-a[1]).map((x,i)=>[x[0],i+1]))
-  const inFight=rank([...fight.tally.who].map(([n,w])=>[n,w.dmg])), inRun=rank([...avg].filter(([n])=>n!==DOTS))
-  for(const [n,r] of run.who){ const w=fight.tally.who.get(n)||{ dmg:0 }
-    who[n]={ dps:w.dmg/secs, part:w.dmg/sum, rank:inFight.get(n)||0, runPart:avg.get(n)||0, runRank:inRun.get(n)||0, dmg:r.dmg, heal:r.heal, taken:r.taken||0 } }
+  const of=(f)=>({ f, secs:Math.max(1,(f.end||now)-f.first), sum:total(f.tally)||1, ranks:rank([...f.tally.who].map(([n,w])=>[n,w.dmg])) })
+  const cur=of(fight), old=prior&&prior.first!==null?of(prior):null, inRun=rank([...avg].filter(([n])=>n!==DOTS)), hits=(x,n)=>(x.f.tally.who.get(n)||{ dmg:0 }).dmg
+  for(const [n,r] of run.who){ const x=!hits(cur,n)&&old&&hits(old,n)?old:cur, d=hits(x,n)
+    who[n]={ ...(x===old&&{ key:prior.key }), dps:d/x.secs, part:d/x.sum, rank:x.ranks.get(n)||0, runPart:avg.get(n)||0, runRank:inRun.get(n)||0, dmg:r.dmg, heal:r.heal, taken:r.taken||0 } }
   return { at:now, key:fight.key, over:fight.end!==null, who }
 }
 function draw(now){
@@ -479,7 +485,7 @@ if(Q.has('demo')){
     feed(log,st,now); draw(now); if(now-saved>5){ saved=now; save(now) }
     if(now-snapped>2){ const s=snap(now); if(s){ snapped=now; try{ localStorage.setItem(SNAP,JSON.stringify(s)) }catch{} } }
   }
-  const loop=async()=>{ await tick().catch((e)=>console.error(e)); setTimeout(loop,500) }; loop()
+  const loop=async()=>{ await tick().catch((e)=>console.error(e)); later(loop) }; loop()
 }
 </script>
 <script>
@@ -491,15 +497,18 @@ if(Q.has('demo')){
   if(location.protocol==='file:'){ link('theme'); link('custom') } else{ const all=()=>{ read('theme').catch(()=>{}); read('custom').catch(()=>{}) }; all(); setInterval(all,2000) }
 }
 if(LOCAL){ // without OBS: dark background, a word while there is no fight, and a button for a small window (always on top with Edge and Chrome)
-  const pip=window.documentPictureInPicture, b=document.createElement('button'), has=(c)=>document.body.classList.contains(c)
-  document.body.classList.add('win'); b.id='pop'; b.textContent=pip?'Small window, always on top':'Small window'; if(!Q.has('small')) document.body.append(b)
-  b.onclick=async()=>{ const [width,height]=has('mini')?[424,364]:has('one')?[320,560]:[640,287], url=location.pathname+'?small'
-    if(!pip) return open(url,'ffbotact',`popup,width=${width},height=${height}`)
-    const w=await pip.requestWindow({ width, height }), f=w.document.createElement('iframe'); w.document.body.style.margin=0; f.style.cssText='display:block;width:100vw;height:100vh;border:0'; f.src='file://'+url; w.document.body.append(f) }
+  const pip=window.documentPictureInPicture, b=document.createElement('button'), act=document.getElementById('act'), after=document.getElementById('new'), has=(c)=>document.body.classList.contains(c)
+  document.body.classList.add('win'); b.id='pop'; b.textContent=pip?'Small window, always on top':'Small window'; document.body.append(b)
+  // One meter only: it moves to the small window, still fed by this tab, and comes back when the window closes. A second copy would count from zero
+  b.onclick=async()=>{ const [width,height]=has('mini')?[424,364]:has('one')?[320,560]:[640,287]
+    const w=pip?await pip.requestWindow({ width, height }):open('','ffbotact',`popup,width=${width},height=${height}`), d=w.document, base=d.createElement('base')
+    base.href=location.href; d.title='FFBot ACT'; d.head.append(base,...[...document.querySelectorAll('style,link')].map((x)=>x.cloneNode(true)))
+    d.body.className=document.body.className; d.body.append(act); VIEW=d
+    w.addEventListener('pagehide',()=>{ VIEW=document; after.before(act) }); addEventListener('pagehide',()=>w.close()) }
 }
 { // a newer version on GitHub: one short line, 10 s in all after OBS starts, never during a fight. It only reads a version number.
   // To turn it off (then nothing is asked), add this to custom.css: #new{display:none}
-  const MINE='1.3', box=document.getElementById('new'), act=document.getElementById('act')
+  const MINE='1.4', box=document.getElementById('new'), act=document.getElementById('act')
   const newer=(a,b)=>{ const [x,y]=a.split('.'), [u,v]=b.split('.'); return x-u||y-v }
   const quiet=()=>act.hidden||!!ACT.report||!ACT.fight||ACT.fight.end!==null
   const check=async()=>{

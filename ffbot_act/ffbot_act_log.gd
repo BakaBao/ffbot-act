@@ -1,5 +1,5 @@
 extends Node
-## FFBot ACT 1.3: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+## FFBot ACT 1.4: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
 ## FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody
 ## READ ONLY: it never changes the game, the fights or the save files, and it sends nothing over the network.
 ## Every number shown by the game goes through the damage_display node: it is read when it appears and grouped by action.
@@ -20,7 +20,6 @@ var boost := {}
 var rest_turn := -1
 var boost_turn := -1
 var proc_at := -1e9
-var out_dir := ""
 var tt = null
 var display = null
 var group = null
@@ -46,7 +45,7 @@ var name_text := ""
 var name_turn := -1
 var lb_name := ""
 var lb_turn := -1
-var t_write := 0.0
+var lines := []
 var t_find := 0.0
 var tags := RegEx.create_from_string("\\[[^\\]]*\\]")
 var digits := RegEx.create_from_string("\\d+")
@@ -57,13 +56,8 @@ func _ready() -> void:
 		return
 	Engine.set_meta("ffbot_battlelog", true)
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	out_dir = OS.get_executable_path().get_base_dir().path_join("ffbot_act/live")
-	if OS.has_environment("FFBOT_LOG_DIR"):
-		out_dir = OS.get_environment("FFBOT_LOG_DIR")
-	DirAccess.make_dir_recursive_absolute(out_dir)
 
 func _process(delta: float) -> void:
-	t_write += delta
 	t_find += delta
 	if tt == null or not is_instance_valid(tt) or display == null or not is_instance_valid(display):
 		if t_find >= 1.0:
@@ -78,9 +72,6 @@ func _process(delta: float) -> void:
 	_watch_hp()
 	if group != null and Time.get_ticks_msec() / 1000.0 - group.at > IDLE:
 		_close()
-	if t_write >= 0.5:
-		t_write = 0.0
-		_write()
 
 func _find() -> void:
 	tt = get_tree().root.find_child("tiertracker", true, false)
@@ -391,34 +382,14 @@ func _push(e: Dictionary) -> void:
 	events.append(e)
 	if events.size() > 12:
 		events.pop_front()
-	var path := out_dir.path_join("battles.log")
-	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
-	if f == null:
-		return
-	f.seek_end()
-	f.store_line("%s  %s  %s" % [Time.get_datetime_string_from_system(), _floor(), JSON.stringify(e)])
-	var big := f.get_length() > 5000000
-	f.close()
-	if big:
-		DirAccess.remove_absolute(out_dir.path_join("battles.old.log"))
-		DirAccess.rename_absolute(path, out_dir.path_join("battles.old.log"))
+	lines.append("%s  %s  %s" % [Time.get_datetime_string_from_system(), _floor(), JSON.stringify(e)])
 
 func _floor() -> String:
 	var ed = tt.get("enemydatabase")
 	return "FF%s  %s" % [str(ed.get("current_ff")) if ed != null else "?", str(tt.get("stage"))]
 
-func _write() -> void:
-	var path := out_dir.path_join("battlelog.json")
-	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
-	if f == null:
-		return
-	var text := JSON.stringify({"t": Time.get_unix_time_from_system(), "floor": _floor(), "events": events, "taken": taken, "dots": dot_dmg, "on": _active(), "eats": true, "procs": procs, "walls": walls, "raises": raises, "boosts": boosts})
-	f.store_string(text)
-	f.close()
-	_script(text)
-	if DirAccess.rename_absolute(path + ".tmp", path) != OK:
-		DirAccess.remove_absolute(path)
-		DirAccess.rename_absolute(path + ".tmp", path)
+func data() -> Dictionary:
+	return {"t": Time.get_unix_time_from_system(), "floor": _floor(), "events": events, "taken": taken, "dots": dot_dmg, "on": _active(), "eats": true, "procs": procs, "walls": walls, "raises": raises, "boosts": boosts}
 func _forced_element(tb, s: int) -> String:
 	var al = tb.get("actorlist_ready")
 	var a = al.get(s) if al is Dictionary else null
@@ -442,13 +413,3 @@ func _add_weaknesses(tb, s: int) -> void:
 		for e in ["Fire", "Ice", "Thunder", "Water", "Wind", "Earth", "Holy", "Dark", "Poison"]:
 			if str(row.get(e)).to_lower() == "w" and not group.wk.has(e):
 				group.wk.append(e)
-func _script(text: String) -> void:
-	var path := out_dir.path_join("battlelog.js")
-	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
-	if f == null:
-		return
-	f.store_string("ACT_FILE(\"battlelog.json\"," + text + ")")
-	f.close()
-	if DirAccess.rename_absolute(path + ".tmp", path) != OK:
-		DirAccess.remove_absolute(path)
-		DirAccess.rename_absolute(path + ".tmp", path)

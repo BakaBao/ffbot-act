@@ -1,13 +1,19 @@
 extends Node
-## FFBot ACT: fight state for the damage meter (floor, party, HP, turns, dots), written twice a second to live/state.json.
+## FFBot ACT: fight state for the damage meter (floor, party, HP, turns, dots), and the only script that writes files, in live:
+##   battlelog.json (from ffbot_act_log.gd) and state.json: at most twice a second, only when something changed
+##   battlelog.js and state.js: the same data, for a web browser without OBS      battles.log: one line per action
+## The disk work is done in another thread: the game never waits for it.
 ## READ ONLY: it never changes the game, the fights or the save files, and it sends nothing over the network.
 ## FFBot is a game by Elbody: https://www.patreon.com/elbody
 const EVERY := 0.5
 const SLOTS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 100, 101, 102]
 const ACTOR := ["name", "unit", "hp", "maxhp", "staggeramount"]
-var path := ""
+var dir := ""
+var sent := {} # last text written to each file, and when
+var job := -1
 var tracker = null
 var t := 0.0
+var win = null # the meter in its own window (ffbot_act_window.gd)
 
 func _ready() -> void:
 	# override.cfg loads this file by two paths (relative and absolute): only one copy stays
@@ -16,9 +22,13 @@ func _ready() -> void:
 		return
 	Engine.set_meta("ffbot_act_state", true)
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var dir := OS.get_executable_path().get_base_dir().path_join("ffbot_act/live")
+	dir = OS.get_executable_path().get_base_dir().path_join("ffbot_act/live")
 	DirAccess.make_dir_recursive_absolute(dir)
-	path = dir.path_join("state.json")
+	var w: String = get_script().resource_path.get_base_dir().path_join("ffbot_act_window.gd")
+	if FileAccess.file_exists(w):
+		win = load(w).new()
+		win.dir = dir.get_base_dir()
+		add_child(win)
 
 func _process(delta: float) -> void:
 	t += delta
@@ -58,8 +68,60 @@ func _process(delta: float) -> void:
 				if a.get(k) != null:
 					s.actors[id][k] = str(a[k]) if k in ["name", "unit"] else _num(a[k])
 	var text := JSON.stringify(s)
-	_save(path, text)
-	_save(path.trim_suffix("on"), "ACT_FILE(\"state.json\"," + text + ")") # the same data as a script, for a web browser without OBS
+	var acts = get_node_or_null("/root/FFBotActLog")
+	if acts == null:
+		acts = get_node_or_null("/root/FFBotActLogAbs")
+	if win != null:
+		win.feed(s, acts, Time.get_ticks_msec() / 1000.0)
+	_write(s, acts)
+
+func _write(s: Dictionary, acts) -> void:
+	if job >= 0:
+		if not WorkerThreadPool.is_task_completed(job):
+			return # slow disk: next time
+		WorkerThreadPool.wait_for_task_completion(job)
+		job = -1
+	var all := {"state": s}
+	var lines := []
+	if acts != null and is_instance_valid(acts.tt):
+		all["battlelog"] = acts.data()
+		lines = acts.lines
+		acts.lines = []
+	var todo := {}
+	for f in all:
+		var now: float = all[f].t
+		all[f].erase("t")
+		var text := JSON.stringify(all[f])
+		if sent.has(f) and sent[f][0] == text and now - sent[f][1] < 2: # nothing new: only a sign of life
+			continue
+		sent[f] = [text, now]
+		todo[f] = "{\"t\":%.3f,%s" % [now, text.substr(1)]
+	if not todo.is_empty() or not lines.is_empty():
+		job = WorkerThreadPool.add_task(_disk.bind(todo, lines))
+
+func _exit_tree() -> void:
+	if job >= 0:
+		WorkerThreadPool.wait_for_task_completion(job)
+		job = -1
+
+func _disk(todo: Dictionary, lines: Array) -> void:
+	for f in todo:
+		_save(dir.path_join(f + ".json"), todo[f])
+		_save(dir.path_join(f + ".js"), "ACT_FILE(\"%s.json\",%s)" % [f, todo[f]])
+	if lines.is_empty():
+		return
+	var to := dir.path_join("battles.log")
+	var f := FileAccess.open(to, FileAccess.READ_WRITE if FileAccess.file_exists(to) else FileAccess.WRITE)
+	if f == null:
+		return
+	f.seek_end()
+	for l in lines:
+		f.store_line(l)
+	var big := f.get_length() > 5000000
+	f.close()
+	if big:
+		DirAccess.remove_absolute(dir.path_join("battles.old.log"))
+		DirAccess.rename_absolute(to, dir.path_join("battles.old.log"))
 
 func _save(to: String, text: String) -> void:
 	var f := FileAccess.open(to + ".tmp", FileAccess.WRITE)
