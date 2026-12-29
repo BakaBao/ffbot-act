@@ -8,7 +8,7 @@ extends Node
 ## FFBot is a game by Elbody: https://www.patreon.com/elbody
 const EVERY := 0.5
 const SLOTS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 100, 101, 102]
-const ACTOR := ["name", "unit", "hp", "maxhp", "staggeramount"]
+const ACTOR := ["name", "unit", "hp", "maxhp", "staggeramount", "spe", "atk", "mag", "spi", "def"]
 var dir := ""
 var sent := {} # last text written to each file, and when
 var job := -1
@@ -68,6 +68,10 @@ func _process(delta: float) -> void:
 			for k in ACTOR:
 				if a.get(k) != null:
 					s.actors[id][k] = str(a[k]) if k in ["name", "unit"] else _num(a[k])
+			if i < 100 and a.get("sub") is Dictionary: # Echo, Critical, Burst...: for the bonuses of the floor
+				s.actors[id].sub = {}
+				for k in a["sub"]:
+					s.actors[id].sub[str(k)] = _num(a["sub"][k])
 	var text := JSON.stringify(s)
 	var acts = get_node_or_null("/root/FFBotActLog")
 	if acts == null:

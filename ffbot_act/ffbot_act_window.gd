@@ -4,10 +4,11 @@ extends Window
 ## Click on "DPS": damage per second, or damage done.
 ## It follows theme.css and custom.css, and remembers its place in live/window.cfg.
 ## READ ONLY: it never changes the game, the fights or the save files, and it sends nothing over the network.
-const TANK := ["Amarant","Auron","Auron Young","Babus","Balthier","Barbariccia","Barret","Basch","Cait Sith","Chocobo Black","Cid 4","Cid Randell","Cyan","Dangerniel","Domino","Esquie","Exdeath","Firion","Galuf","Ghido","Gladio","Guy","Ingus","Ozma","Quina","Raijin","Rude","Sabin","Shadow","Snow","Squall","Squall Space","Steiner","Thancred","Umaro","Wol","Zack"] # these four are filled by build.mjs from the web page, so both always agree
+const TANK := ["Amarant","Auron","Auron Young","Babus","Balthier","Barbariccia","Barret","Basch","Cait Sith","Chocobo Black","Cid 4","Cid Randell","Cyan","Dangerniel","Domino","Esquie","Exdeath","Firion","Galuf","Ghido","Gladio","Guy","Ingus","Ozma","Quina","Raijin","Rude","Sabin","Shadow","Snow","Squall","Squall Space","Steiner","Thancred","Umaro","Wol","Zack"] # these five are filled by build.mjs from the web page, so both always agree
 const HEAL := ["Aeris","Bartz","Chocobo","Eiko","Garnet","Hope","Minwu","Ovelia","Porom","Pupu","Rinoa","Rosa","Shana","Solanin"]
 const MARK := {"Burn":["#ff8a5c","M8 1c1 3 4.500 4.600 4.500 8.600a4.500 4.500 0 0 1-9 0c0-1.800.8-2.800 1.700-3.700.2 1.100.7 1.700 1.400 1.800C6.300 5.200 6.800 3 8 1z"],"Poison":["#b6e05a","M8 1.500c2 3.500 4.500 6 4.500 8.700a4.500 4.500 0 0 1-9 0C3.500 7.500 6 5 8 1.500z"],"Freeze":["#8fd8ff","M7 1h2v4l3-2 1 1.700L10 6.500V8l3.500 2-1 1.700L9 9.800V15H7V9.800l-3.500 1.900-1-1.700L6 8V6.500L3 4.700 4 3l3 2z"],"paralysis":["#ffe066","M9.500 1l-6 8h4l-1 6 6-8h-4z"],"petrify":["#d9c3a0","M5 2h6l4 6-4 6H5L1 8z"],"sleep":["#b9b4ff","M4 3h8v2l-5 6h5v2H4v-2l5-6H4z"],"haste":["#ff9fc4","M2 3l5 5-5 5zM8 3l5 5-5 5z"],"stop":["#e8ecf2","M3 3h4v10H3zM9 3h4v10H9z"],"oil":["#d0a45c","M8 1.500c2 3.500 4.500 6 4.500 8.700a4.500 4.500 0 0 1-9 0C3.500 7.500 6 5 8 1.500z"]} # status: [color, drawing]
 const SUP := {"Unsung Hero":9,"Twisted Hero":10,"Sacrifice":15,"Affinity":"+8% HP","Mist Sanctum":"","Supportive":"","Synergist":"","Rescue":null,"Comeback":null} # support talents
+const GAIN := {"spe":["SPD","accent",false],"atk":["ATK","p",true],"mag":["MAG","m",true],"spi":["SPI","dot",true],"crt":["CRIT","text",false],"bch":["BURST","text",false],"ech":["ECHO","text",false],"add":["ADD","text",false],"cap":["CAP","text",false],"dot":["DOT","text",false],"ove":["OVD","text",false],"def":["DEF","text",true],"maxhp":["HP","text",true],"eva":["EVA","text",false],"acc":["ACC","text",false],"agr":["AGGRO","text",false]} # stat: [name, color, in percent]
 const W := 320.0
 const HEAD := 64.0
 const ROW := 39.0
@@ -38,6 +39,10 @@ var owned := false # attached to the game window
 var place := []
 var key_down := false
 var fitted := 0
+var base := {} # name: stats at the start of the floor
+var base_at := -INF
+var stats := {}
+var seen := {}
 
 func _init() -> void:
 	visible = false
@@ -98,6 +103,7 @@ func _news(name: String, now_: Dictionary) -> Dictionary:
 func feed(s: Dictionary, acts, now: float) -> void:
 	if acts == null or acts.get("tt") == null or not is_instance_valid(acts.tt):
 		return
+	_stats(s, now)
 	var key := " ".join(acts._floor().split(" ", false))
 	if fight.is_empty() or fight.key != key or (fight.wipe and s.battle_ongoing and not s.game_over_active):
 		if run.get("of", "") != key.get_slice(" ", 0) or key.ends_with(" 1"):
@@ -181,6 +187,53 @@ func feed(s: Dictionary, acts, now: float) -> void:
 		_fit()
 		_remember()
 		view.queue_redraw()
+
+# Bonuses: what each stat won since the start of the floor. The game does not tell which materia or ally gives them
+func _stats(s: Dictionary, now: float) -> void:
+	var on: bool = s.battle_ongoing
+	var moved: bool = not seen.is_empty() and seen.stage != s.stage
+	if moved or (on and not seen.is_empty() and not seen.on): # opened during a fight: nothing before the next floor
+		base = {}
+		base_at = now if on else -INF
+	seen = {"on": on, "stage": s.stage}
+	if not on:
+		return
+	stats = {}
+	for i in range(1, 12):
+		var a = s.actors.get(str(i))
+		if a == null or str(a.get("name", "")) == "":
+			continue
+		var v: Dictionary = a.get("sub", {}).duplicate()
+		v.merge(a, true)
+		stats[a.name] = v
+		if now - base_at > 1.5: # the lowest value of the first moments: nobody won anything yet
+			continue
+		var b: Dictionary = base.get(a.name, {})
+		for k in GAIN:
+			if v.has(k):
+				b[k] = minf(b.get(k, INF), v[k])
+		base[a.name] = b
+
+# Six at most, those useful to this player first: the ATK of a mage and the MAG of a fighter come last
+func bonus(n: String) -> Array:
+	var b = base.get(n)
+	var v = stats.get(n)
+	if b == null or v == null:
+		return []
+	var hits: Dictionary = run.types.get(n, {})
+	var p: bool = hits.get("p", 0.0) > 0
+	var m: bool = hits.get("m", 0.0) > 0
+	var h: bool = run.heal.get(n, 0.0) > 0
+	var late := {"atk": not p and (m or h), "mag": p and not m, "spi": not h and (p or m)}
+	var first := []
+	var after := []
+	for k in GAIN:
+		if not (b.has(k) and v.has(k)) or (GAIN[k][2] and b[k] <= 0):
+			continue
+		var d := roundi(100.0 * (v[k] / b[k] - 1) if GAIN[k][2] else v[k] - b[k])
+		if d > 0:
+			(after if late.get(k, false) else first).append([k, d])
+	return (first + after).slice(0, 6)
 
 func _last_floor() -> bool:
 	return fight.stages > 0 and int(fight.key.get_slice(" ", 1)) >= fight.stages
@@ -301,6 +354,7 @@ func _paint() -> void:
 		top_heal = maxf(top_heal, r.heal)
 		top_taken = maxf(top_taken, r.taken)
 	var dim := Color(look.text, 0.7)
+	var boosts: bool = not whole and fight.end < 0 and int(seconds(now)) % 15 >= 10 and (hot.is_empty() or now - hot.at >= 3) and rows.any(func(r): return not bonus(r.n).is_empty())
 	view.draw_rect(Rect2(0, 0, W, HEAD + ROW * 40), look.bg)
 	var of := whole_run() if whole else {}
 	var over: bool = whole and of.over != ""
@@ -308,6 +362,8 @@ func _paint() -> void:
 	_text(where, 12, 27, 19, look.accent)
 	if whole:
 		_text("floor %d" % of.floor + ("/%d" % of.stages if of.stages > 0 else "") if over else "avg share per floor", 22 + _wide(where, 19), 26, 14, dim)
+	elif boosts:
+		_text("floor bonuses", 22 + _wide(where, 19), 26, 14, dim)
 	else:
 		_text("%d:%02d" % [int(seconds(now)) / 60, int(seconds(now)) % 60], 24 + _wide(where, 19), 27, 20, look.text)
 	var unit := "DMG" if whole or total else "DPS"
@@ -338,7 +394,10 @@ func _paint() -> void:
 		var right := W - 19
 		var pct := "%d%%" % roundi(r.part * 100) if r.part >= 0.005 else "<1%"
 		var sup: bool = badge.has(r.n) and now - badge[r.n].at < 3 and fight.end < 0 and not whole
-		if sup:
+		var up: Array = bonus(r.n) if boosts and not sup and not r.ko else []
+		if not up.is_empty():
+			right = _gains(up, right, y)
+		elif sup:
 			right = _tag(badge[r.n].text, right, y + 7, 15, look.accent)
 		elif r.dmg > 0:
 			var big := pct if whole else short(r.dmg / per)
@@ -354,11 +413,11 @@ func _paint() -> void:
 			right -= 36
 			view.draw_rect(Rect2(right, y + 7, 29, 21), Color("c62828"))
 			_text("KO", right + 5, y + 23, 15, Color.WHITE)
-		elif not sup and not whole and r.taken > 0 and r.taken == top_taken:
+		elif not sup and up.is_empty() and not whole and r.taken > 0 and r.taken == top_taken:
 			var v := "−" + short(r.taken)
 			right -= 7 + _wide(v, 16)
 			_text(v, right, y + 25, 16, look.dps.lightened(0.55))
-		if not (whole or sup or r.ko or fight.end >= 0):
+		if not (whole or sup or r.ko or not up.is_empty() or fight.end >= 0):
 			right = _icons(marks(r.n), right, y + 7)
 		var n: String = r.n
 		while n.length() > 1 and _wide(n, 19) > right - 62:
@@ -411,6 +470,18 @@ func _tag(t: String, x: float, y: float, px: int, c: Color) -> float:
 	view.draw_rect(Rect2(x - w + 1, y + 1, w - 2, px + 5), Color("0e0c10"))
 	_text(t, x - w + 6, y + px + 1, px, Color.WHITE)
 	return x - w
+
+# Two lines, columns from the right edge. Returns where they start
+func _gains(up: Array, right: float, y: float) -> float:
+	var words := up.map(func(u): return "%s +%d%s" % [GAIN[u[0]][0], u[1], "%" if GAIN[u[0]][2] else ""])
+	for i in range((up.size() - 1) / 2 * 2, -1, -2):
+		var pair := range(i, mini(i + 2, up.size()))
+		right -= pair.map(func(j): return _wide(words[j], 14)).max()
+		for j in pair:
+			var c: String = GAIN[up[j][0]][1]
+			_text(words[j], right, y + (15 if j == i else 30), 14, look[c] if look.has(c) else TYPES[c])
+		right -= 8
+	return right
 
 func _icons(on: Array, right: float, y: float) -> float:
 	for i in range(on.size() - 1, -1, -1):

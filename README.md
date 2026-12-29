@@ -25,7 +25,7 @@ A damage meter overlay for streamers who run [FFBot](https://elbody.itch.io/ffbo
 
 Windows may show "Windows protected your PC" because the file has no paid signature: click **More info**, then **Run anyway**. You can compare the file with [SHA256.txt](download/SHA256.txt), or build it yourself (below).
 
-If your antivirus blocks the file, leave it on and use the [manual version](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-1.5-manual.zip), which has no .exe: unzip it next to `FFBot.exe`, then open `ffbot_act\guide.html` for the next steps.
+If your antivirus blocks the file, leave it on and use the [manual version](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-1.6-manual.zip), which has no .exe: unzip it next to `FFBot.exe`, then open `ffbot_act\guide.html` for the next steps.
 
 ## Solo mode, or without OBS
 
@@ -45,7 +45,7 @@ Un compteur de dégâts pour les streamers qui lancent [FFBot](https://elbody.it
 
 Télécharge [FFBot-ACT-Setup.exe](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-Setup.exe), choisis ton dossier FFBot, clique sur **Installer**, puis ferme et rouvre FFBot. Dans OBS, ajoute une source **Navigateur** avec le chemin et la taille donnés par l'outil. **Style et couleurs** te laisse choisir un thème, les couleurs, la police et la forme. L'outil est en français si ton Windows l'est, et le tuto complet s'ouvre depuis ses boutons. Quand une nouvelle version sort, l'outil te le dit : clique sur **Mettre à jour**, ton style est gardé. En mode solo, le compteur s'ouvre tout seul dans sa propre fenêtre, au premier coup du premier combat ; **F9** le cache ou le ramène (et l'ouvre aussi hors du mode solo), et un clic droit choisit entre toujours devant et devant le jeu seulement. Chaque partie finie est gardée sous forme de carte : ouvre `ffbot_act\runs.html` dans ton navigateur.
 
-Si ton antivirus bloque le fichier, laisse-le allumé et prends la [version manuelle](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-1.5-manual.zip), sans .exe : décompresse-la à côté de `FFBot.exe`, puis ouvre `ffbot_act\guide.html` pour la suite.
+Si ton antivirus bloque le fichier, laisse-le allumé et prends la [version manuelle](https://github.com/BakaBao/ffbot-act/raw/main/download/FFBot-ACT-1.6-manual.zip), sans .exe : décompresse-la à côté de `FFBot.exe`, puis ouvre `ffbot_act\guide.html` pour la suite.
 
 ## What is in this repository
 

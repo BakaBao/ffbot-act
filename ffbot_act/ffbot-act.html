@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- FFBot ACT 1.5: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+<!-- FFBot ACT 1.6: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
 FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody -->
 <html lang="en"><head><meta charset="utf-8"><title>FFBot ACT</title>
 <style>
@@ -36,6 +36,7 @@ header{ position:relative; display:flex; align-items:center; gap:12px; height:38
 #mix{ flex:1; min-width:0; display:flex; gap:12px; justify-content:flex-end; font:700 18px var(--font); white-space:nowrap; } #mix[hidden]{ display:none; } #mix i{ display:inline-block; width:12px; height:12px; margin-right:5px; }
 .r.ko i{ opacity:calc(var(--fill)*.3); } .r.ko img{ filter:grayscale(1); opacity:.6; } .r.ko .n,.r.ko .v{ color:var(--dim); } .r.ko em{ padding:0 6px; line-height:22px; font-size:15px; color:#fff; background:#c62828; }
 .r .sup{ display:block; margin:6px 0; padding:0 7px; font:700 17px/23px var(--font); color:#fff; border:1px solid var(--accent); background:rgba(8,6,8,.8); animation:pop .3s ease-out; }
+.r .gain{ display:grid; grid-template-rows:16px 16px; grid-auto-flow:column; column-gap:9px; margin-bottom:5px; font:700 16px/16px var(--font); } .r .gain b{ color:var(--k); } .r.gn .n{ font-size:18px; }
 #act.sum #clock{ font:600 17px var(--font); color:var(--dim); white-space:nowrap; }
 .r.top{ box-shadow:inset 0 0 0 1px var(--accent); } .r.top .n{ color:var(--accent); }
 #report{ display:grid; grid-template-columns:304px 304px; gap:6px 8px; } #report[hidden]{ display:none; }
@@ -59,7 +60,7 @@ header{ position:relative; display:flex; align-items:center; gap:12px; height:38
 .mini #note,.mini #graph,.mini #mix{ height:22px; line-height:22px; font-size:15px; } .mini #act.hl #note{ font-size:15px; } .mini #graph svg{ height:20px; }
 .mini #rows,.mini .r{ width:284px; } .mini .r{ height:25px; } .mini .r img{ top:-2px; } .mini .r p{ line-height:25px; padding-left:calc(38px + var(--strip)); padding-right:5px; gap:5px; }
 .mini .r .n{ font-size:16px; } .mini .r .v{ font-size:17px; } .mini .r .v small{ width:32px; font-size:13px; } .mini .r.sum .v small{ width:46px; } .mini .r em{ font-size:14px; } .mini .r u{ height:3px; }
-.mini .r.ko em{ line-height:17px; font-size:13px; } .mini .r .sup{ margin:3px 0; font:700 14px/17px var(--font); } .mini .r .c b{ height:17px; font:700 13px/17px var(--font); } .mini .r .c svg{ width:13px; height:13px; }
+.mini .r.ko em{ line-height:17px; font-size:13px; } .mini .r .sup{ margin:3px 0; font:700 14px/17px var(--font); } .mini .r .gain{ grid-template-rows:17px; column-gap:7px; margin:0 0 3px; font:700 14px/17px var(--font); } .mini .r .gain b:nth-child(n+4){ display:none; } .mini .r.gn .n{ font-size:15px; } .mini .r .c b{ height:17px; font:700 13px/17px var(--font); } .mini .r .c svg{ width:13px; height:13px; }
 .mini #report{ grid-template-columns:199px 199px; gap:6px; } .mini #report div{ height:93px; padding:15px 8px 0 46px; } .mini #report img{ left:9px; top:17px; width:32px; height:32px; } .mini #report p{ font-size:13px; } .mini #report b{ font-size:18px; } .mini #report span{ font-size:14px; line-height:17px; white-space:normal; }
 .mini #report.tot{ grid-template-columns:repeat(3,130px); gap:6px 7px; } .mini #report.tot div{ padding:12px 6px 0 14px; } .mini #report.tot p{ font-size:12px; letter-spacing:.03em; } .mini #report.tot b{ font-size:20px; } .mini #report.tot span{ font-size:13px; white-space:nowrap; }
 .win{ background:#101318; } .win:has(#act[hidden])::before,.win:not(:has(#act))::before{ content:'Waiting for a fight. Is FFBot running?'; position:fixed; inset:0; display:grid; place-items:center; padding:0 40px; text-align:center; font:600 17px/26px var(--font); color:#8b95a5; }
@@ -278,7 +279,29 @@ function explain(e,now){
     return
   }
 }
+const GAIN={ spe:['SPD','--accent'], atk:['ATK','--phy',1], mag:['MAG','--mag',1], spi:['SPI','--tic',1], crt:['CRIT','--text'], bch:['BURST','--text'], ech:['ECHO','--text'], add:['ADD','--text'], cap:['CAP','--text'],
+  dot:['DOT','--text'], ove:['OVD','--text'], def:['DEF','--text',1], maxhp:['HP','--text',1], eva:['EVA','--text'], acc:['ACC','--text'], agr:['AGGRO','--text'] }
+let base=null, stat=new Map(), was=null
+function gainFrom(s,now){
+  const on=!!s.battle_ongoing
+  if(was&&was.stage!==s.stage) base=null
+  if(on&&was&&(!was.on||was.stage!==s.stage)) base={ at:now, who:new Map() }
+  was={ on, stage:s.stage }
+  if(!on) return
+  stat=new Map()
+  for(let i=1;i<=Math.min(11,s.playeramount||11);i++){ const a=(s.actors||{})[i]; if(!a||!a.name) continue
+    const v={ ...a.sub, spe:a.spe, atk:a.atk, mag:a.mag, spi:a.spi, def:a.def, maxhp:a.maxhp }; stat.set(a.name,v)
+    if(!base||now-base.at>1.5) continue
+    const b=base.who.get(a.name)||{}; for(const k in GAIN) if(v[k]!==undefined) b[k]=Math.min(b[k]??Infinity,v[k])
+    base.who.set(a.name,b) }
+}
+function bonus(n){
+  const b=base&&base.who.get(n), v=stat.get(n), w=run.who.get(n)||{}; if(!b||!v) return []
+  const late=(k)=>k==='atk'?!w.p&&(w.m||w.heal):k==='mag'?w.p&&!w.m:k==='spi'?!w.heal&&(w.p||w.m):false
+  return Object.keys(GAIN).map((k)=>[k,Math.round(GAIN[k][2]?b[k]>0?100*(v[k]/b[k]-1):0:v[k]-b[k])]).filter(([,d])=>d>0).sort((x,y)=>!!late(x[0])-!!late(y[0])).slice(0,6)
+}
 function state(s,now,counted,dotted){
+  gainFrom(s,now)
   const al=s.actors||{}, hp=s.hp||{}, same=prev&&s.battle_ongoing&&prev.stage===s.stage
   const live=prev&&prev.battle_ongoing&&prev.stage===s.stage&&(s.battle_ongoing||s.game_over_active), tick=(k,n=1)=>{ fight.tally.n[k]+=n; run.n[k]+=n }
   team=[]; const names={}, ko=new Set(), acting=[]
@@ -388,6 +411,7 @@ function draw(now){
   if(!whole) for(const n of team) if(!t.who.has(n)) list.push({ n, dmg:0, heal:0, party:0, taken:0, part:0 })
   list.sort((a,b)=>hurtView?b.taken-a.taken:b.part-a.part||b.heal-a.heal)
   if(hurtView) while(list.length&&!list.at(-1).taken) list.pop()
+  const gainView=!over&&!whole&&!hurtView&&secs%15>=10&&!(hot&&now-hot.at<HOT)&&list.some((x)=>bonus(x.n).length)
   const max=Math.max(1e-9,...list.map((x)=>x.part)), maxH=Math.max(1,...list.map((x)=>x.heal)), per=whole||SUM?1:secs, seen=new Set()
   $('rows').style.height=Math.min(list.length,one()?lines():MAX/2)*pitch()+'px'
   list.slice(0,lines()).forEach((x,i)=>{
@@ -402,20 +426,21 @@ function draw(now){
     const parts=!dot&&!healer&&!hurtView&&x.w?mix([x.w]):null; c.mix.hidden=!parts
     if(parts){ c.mix.style.transform=`scaleX(${x.part/max})`; parts.forEach((v,j)=>{ c.mix.children[j].style.width=`${100*v}%` }) }
     const sb=badge.get(x.n), sup=sb&&!over&&!whole&&now-sb.at<SUPSHOW?sb.text:''
-    const on=over||whole||ko||sup?[]:marks(x.n), sig=JSON.stringify(on)
+    const up=gainView&&!sup&&!ko?bonus(x.n):[]; c.e.classList.toggle('gn',!!up.length)
+    const on=over||whole||ko||sup||up.length?[]:marks(x.n), sig=JSON.stringify(on)
     if(c.sig!==sig){ c.sig=sig; c.on.innerHTML=on.map(([k,v])=>`<b style="--k:${MARK[k][0]};--v:${/^[A-Z]/.test(k)?0:v}"><svg viewBox="0 0 16 16"><path d="${MARK[k][1]}"/></svg>${/^[A-Z]/.test(k)&&on.length<2?short(v):''}</b>`).join('') }
     const most=!whole&&maxT>0&&x.taken===maxT
     c.h.classList.toggle('hit',most&&!ko)
-    c.h.textContent=sup?'':ko?'KO':hurtView?'':most?'−'+short(maxT):x.dmg&&x.party>maxH*.1?'+'+short(x.party/per):''
+    c.h.textContent=sup||up.length?'':ko?'KO':hurtView?'':most?'−'+short(maxT):x.dmg&&x.party>maxH*.1?'+'+short(x.party/per):''
     const pct=Math.round(100*x.part)
     if(sup){ if(c.sup!==sb){ c.sup=sb; const b=document.createElement('b'); b.className='sup'; b.textContent=sup; c.v.replaceChildren(b) } }
-    else c.sup=null, c.v.innerHTML=hurtView?`${Math.round(100*x.taken/sumT)||'<1'}%<small>${short(x.taken)}</small>`:!x.dmg&&!x.heal?'<small>–</small>':healer?`+${short(x.heal/per)}`:whole?`${pct||'<1'}%<small>${short(x.dmg)}</small>`:`${short(x.dmg/per)}<small>${pct?pct+'%':'<1%'}</small>`
+    else c.sup=null, c.v.innerHTML=up.length?`<span class="gain">${up.map(([k,d])=>`<b style="--k:var(${GAIN[k][1]})">${GAIN[k][0]} +${d}${GAIN[k][2]?'%':''}</b>`).join('')}</span>`:hurtView?`${Math.round(100*x.taken/sumT)||'<1'}%<small>${short(x.taken)}</small>`:!x.dmg&&!x.heal?'<small>–</small>':healer?`+${short(x.heal/per)}`:whole?`${pct||'<1'}%<small>${short(x.dmg)}</small>`:`${short(x.dmg/per)}<small>${pct?pct+'%':'<1%'}</small>`
   })
   for(const n of acted.splice(0)) if(cells.has(n)&&!over) cells.get(n).e.animate([{ filter:'brightness(1.9)', boxShadow:'inset 0 0 0 2px var(--text)' },{ filter:'none', boxShadow:'inset 0 0 0 2px transparent' }],{ duration:900, easing:'ease-out' })
   for(const [id,c] of cells) if(!seen.has(id)){ c.e.remove(); cells.delete(id) }
   const [ff,floor]=fight.key.split(' ')
   $('where').textContent=whole?`${ff} run`:`${ff}  ${floor}${fight.stages?'/'+fight.stages:''}`
-  $('clock').textContent=hurtView?'damage taken':tot?'run totals':whole?'avg share per floor':clock(secs); $('act').classList.toggle('sum',whole)
+  $('clock').textContent=gainView?'floor bonuses':hurtView?'damage taken':tot?'run totals':whole?'avg share per floor':clock(secs); $('act').classList.toggle('sum',whole||gainView||hurtView)
   $('party').innerHTML=hurtView?`${short(sumT)}<small>TAKEN</small>`:whole?`${short(sum)}<small>DMG</small>`:SUM?`${short(sum)}<small>DMG</small>`:`${short(sum/secs)}<small>DPS</small>`
   if(mini()) key(mix([...t.who.values()],t.dots))
   const star=!over&&!whole&&hot&&now-hot.at<HOT?hot:null
@@ -466,7 +491,7 @@ function history(text,key,now,kept){
     if(r.fl===+floor){ if(fight.first===null) fight.first=r.at; if(!r.e.foe){ count(fight.tally,r.e,r.fl); if(r.e.kind!=='heal') fight.marks.push([r.at,r.e.total]) } }
   })
 }
-window.ACT={ totals, badge, marks, mix, feed, draw, snap, tiles, get report(){ return report }, history, pack, shares, get run(){ return run }, get fight(){ return fight }, get lastId(){ return lastId } }
+window.ACT={ bonus, totals, badge, marks, mix, feed, draw, snap, tiles, get report(){ return report }, history, pack, shares, get run(){ return run }, get fight(){ return fight }, get lastId(){ return lastId } }
 
 
 if(Q.has('demo')){
@@ -510,7 +535,7 @@ if(LOCAL){ // without OBS: dark background, a word while there is no fight, and 
 }
 { // a newer version on GitHub: one short line, 10 s in all after OBS starts, never during a fight. It only reads a version number.
   // To turn it off (then nothing is asked), add this to custom.css: #new{display:none}
-  const MINE='1.5', box=document.getElementById('new'), act=document.getElementById('act')
+  const MINE='1.6', box=document.getElementById('new'), act=document.getElementById('act')
   const newer=(a,b)=>{ const [x,y]=a.split('.'), [u,v]=b.split('.'); return x-u||y-v }
   const quiet=()=>act.hidden||!!ACT.report||!ACT.fight||ACT.fight.end!==null
   const check=async()=>{
