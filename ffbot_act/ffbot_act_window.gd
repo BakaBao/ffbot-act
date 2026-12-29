@@ -4,11 +4,12 @@ extends Window
 ## Click on "DPS": damage per second, or damage done.
 ## It follows theme.css and custom.css, and remembers its place in live/window.cfg.
 ## READ ONLY: it never changes the game, the fights or the save files, and it sends nothing over the network.
-const TANK := ["Amarant","Auron","Auron Young","Babus","Balthier","Barbariccia","Barret","Basch","Cait Sith","Chocobo Black","Cid 4","Cid Randell","Cyan","Dangerniel","Domino","Esquie","Exdeath","Firion","Galuf","Ghido","Gladio","Guy","Ingus","Ozma","Quina","Raijin","Rude","Sabin","Shadow","Snow","Squall","Squall Space","Steiner","Thancred","Umaro","Wol","Zack"] # these five are filled by build.mjs from the web page, so both always agree
+const TANK := ["Amarant","Auron","Auron Young","Babus","Balthier","Barbariccia","Barret","Basch","Cait Sith","Chocobo Black","Cid 4","Cid Randell","Cyan","Dangerniel","Domino","Esquie","Exdeath","Firion","Galuf","Ghido","Gladio","Guy","Ingus","Ozma","Quina","Raijin","Rude","Sabin","Shadow","Snow","Squall","Squall Space","Steiner","Thancred","Umaro","Wol","Zack"] # these are filled by build.mjs from the web page, so both always agree
 const HEAL := ["Aeris","Bartz","Chocobo","Eiko","Garnet","Hope","Minwu","Ovelia","Porom","Pupu","Rinoa","Rosa","Shana","Solanin"]
 const MARK := {"Burn":["#ff8a5c","M8 1c1 3 4.500 4.600 4.500 8.600a4.500 4.500 0 0 1-9 0c0-1.800.8-2.800 1.700-3.700.2 1.100.7 1.700 1.400 1.800C6.300 5.200 6.800 3 8 1z"],"Poison":["#b6e05a","M8 1.500c2 3.500 4.500 6 4.500 8.700a4.500 4.500 0 0 1-9 0C3.500 7.500 6 5 8 1.500z"],"Freeze":["#8fd8ff","M7 1h2v4l3-2 1 1.700L10 6.500V8l3.500 2-1 1.700L9 9.800V15H7V9.800l-3.500 1.900-1-1.700L6 8V6.500L3 4.700 4 3l3 2z"],"paralysis":["#ffe066","M9.500 1l-6 8h4l-1 6 6-8h-4z"],"petrify":["#d9c3a0","M5 2h6l4 6-4 6H5L1 8z"],"sleep":["#b9b4ff","M4 3h8v2l-5 6h5v2H4v-2l5-6H4z"],"haste":["#ff9fc4","M2 3l5 5-5 5zM8 3l5 5-5 5z"],"stop":["#e8ecf2","M3 3h4v10H3zM9 3h4v10H9z"],"oil":["#d0a45c","M8 1.500c2 3.500 4.500 6 4.500 8.700a4.500 4.500 0 0 1-9 0C3.500 7.500 6 5 8 1.500z"]} # status: [color, drawing]
 const SUP := {"Unsung Hero":9,"Twisted Hero":10,"Sacrifice":15,"Affinity":"+8% HP","Mist Sanctum":"","Supportive":"","Synergist":"","Rescue":null,"Comeback":null} # support talents
 const GAIN := {"spe":["SPD","accent",false],"atk":["ATK","p",true],"mag":["MAG","m",true],"spi":["SPI","dot",true],"crt":["CRIT","text",false],"bch":["BURST","text",false],"ech":["ECHO","text",false],"add":["ADD","text",false],"cap":["CAP","text",false],"dot":["DOT","text",false],"ove":["OVD","text",false],"def":["DEF","text",true],"maxhp":["HP","text",true],"eva":["EVA","text",false],"acc":["ACC","text",false],"agr":["AGGRO","text",false]} # stat: [name, color, in percent]
+const FROM := {"OWN":{"Energetic":{"atk":5},"Essence":{"mag":5},"Guidance":{"spi":5},"Ancient Lineage":{"spe":5},"Honour":{"atk":10},"Mystic":{"mag":10},"Momentum":{"spe":4},"Time Limit":{"spe":4},"Rage":{"spe":3},"Transform":{"atk":30,"mag":30,"spi":30},"Angel Wing":{"atk":25},"Duel Mastery":{"atk":5},"Death Sentence":{"atk":15},"Relentless":{"atk":7},"Magic Tune":{"mag":7},"Planet Song":{"spi":7},"Astral Hit":{"mag":16},"Battery":{"spi":10}},"TURN":["Duel Mastery","Death Sentence","Relentless","Magic Tune","Planet Song","Astral Hit","Battery"],"HEALED":["Energetic","Essence","Guidance","Ancient Lineage"],"GIVE":{"Unsung Hero":{"atk":9,"mag":9},"Twisted Hero":{"spi":10},"Guardian Mog":{"mag":7},"Planet Voice":{"spi":10},"Primal Roar":{"atk":5,"mag":5},"Alexandria Gleam":{"atk":15},"Talent Tifa":{"atk":10}},"KITGIVE":{"Esquie":{"Light Holder":{"atk":30,"mag":30}},"Pupu":{"Giv Elixir":{"atk":5,"mag":5,"spi":5},"Elixir Thanks":{"atk":10,"mag":10,"spi":10}},"Shana":{"Cheer":{"atk":10},"Concentrate":{"mag":10},"Wind's Blessing":{"spi":10}},"Solanin":{"Tailwind":{"spe":5}},"Metuba":{"SOTN":{"atk":30,"mag":30}},"Ashe":{"Maelstrom's Bolt":{"atk":30,"mag":30}},"Ramza":{"Shout":{"spe":5}},"Bartz":{"Wind's Blessing":{"spi":10}},"Eiko":{"Concentrate":{"mag":10}},"Garnet":{"Cheer":{"atk":10},"Cheer ":{"atk":15,"mag":15,"spi":15}},"Cait Sith":{"Lucky Girl":{"atk":10,"mag":10}}},"KITOWN":{"Galuf":{"Focus":{"atk":43}},"Tifa":{"Focus":{"atk":10}},"Palom":{"Bluff":{"mag":30}},"Matoya":{"Charge":{"mag":10}},"Fujin":{"Charge":{"mag":10}},"Thancred":{"Bloodfest":{"atk":20}},"Domino":{"Blasting Zone":{"atk":20}},"Edea":{"Talent Edea":{"atk":15,"mag":15}},"Terra":{"Trance":{"mag":50}},"Vivi":{"Trance":{"mag":50}},"Amarant":{"Trance":{"atk":50}},"Zidane":{"Trance":{"atk":30}},"Eiko":{"Trance":{"spi":30}},"Garnet":{"Trance":{"mag":30}},"Vincent":{"Chaos":{"mag":50}}}} # effects that raise a stat: the same lists as the web page
 const W := 320.0
 const HEAD := 64.0
 const ROW := 39.0
@@ -43,6 +44,10 @@ var base := {} # name: stats at the start of the floor
 var base_at := -INF
 var stats := {}
 var seen := {}
+var origins := {} # floor: "effect|giver" -> {name, by, k: stats, n: players}
+var fresh := {} # the last bonus seen
+var turns := {}
+var turn := "" # who is playing. "": two turns since the last look, nobody knows
 
 func _init() -> void:
 	visible = false
@@ -188,14 +193,23 @@ func feed(s: Dictionary, acts, now: float) -> void:
 		_remember()
 		view.queue_redraw()
 
-# Bonuses: what each stat won since the start of the floor. The game does not tell which materia or ally gives them
+# Bonuses: what each stat won since the start of the floor
 func _stats(s: Dictionary, now: float) -> void:
 	var on: bool = s.battle_ongoing
 	var moved: bool = not seen.is_empty() and seen.stage != s.stage
 	if moved or (on and not seen.is_empty() and not seen.on): # opened during a fight: nothing before the next floor
 		base = {}
 		base_at = now if on else -INF
+	if moved:
+		turn = ""
+	var same: bool = on and not moved and not seen.is_empty() and seen.on
+	if not same:
+		origins = {}
+		fresh = {}
 	seen = {"on": on, "stage": s.stage}
+	var before := stats
+	var played := turns
+	turns = s.turns
 	if not on:
 		return
 	stats = {}
@@ -213,6 +227,104 @@ func _stats(s: Dictionary, now: float) -> void:
 			if v.has(k):
 				b[k] = minf(b.get(k, INF), v[k])
 		base[a.name] = b
+
+	if same:
+		var acting := []
+		for i in range(1, 12):
+			var id := str(i)
+			if before.has(s.actors.get(id, {}).get("name", "")) and played.has(id) and turns.get(id, 0) > played[id]:
+				acting.append(s.actors[id].name)
+		if not acting.is_empty():
+			turn = acting[0] if acting.size() == 1 else ""
+		_origins(before, now)
+
+# Several hits between two looks: the same effect counts up to 3 times. Speed stops at 80
+func _fits(k: String, d: float, e: float, value: float) -> bool:
+	for j in [1, 2, 3]:
+		if absf(d - (e * j if k == "spe" else 100.0 * (pow(1.0 + e / 100.0, j) - 1.0))) < 0.04:
+			return true
+	return k == "spe" and value == 80 and d < e
+
+# The game does not tell where a bonus comes from: its size is compared with the effects this player has, and those the one who plays gives.
+# Two possible origins: none is shown
+func _origins(before: Dictionary, now: float) -> void:
+	var tick := {}
+	var giver = stats.get(turn)
+	var jill: bool = stats.values().any(func(a): return a.get("passives", []).has("Talent Jill"))
+	for n in stats:
+		if not before.has(n):
+			continue
+		var a: Dictionary = stats[n]
+		var has: Array = a.get("passives", [])
+		var may := [] # [effect, what it gives, giver]
+		for p in FROM.OWN:
+			if (has.has(p) or (p == "Energetic" and jill)) and (turn == n or not FROM.TURN.has(p)):
+				may.append([p, FROM.OWN[p], turn if FROM.HEALED.has(p) else n])
+		if turn == n:
+			var kit := _kit(FROM.KITOWN, a)
+			for p in kit:
+				may.append([p, kit[p], n])
+		if giver != null:
+			for p in FROM.GIVE:
+				if giver.get("passives", []).has(p):
+					may.append([p, FROM.GIVE[p], turn])
+			var kit := _kit(FROM.KITGIVE, giver)
+			for p in kit:
+				may.append([p, kit[p], turn])
+		for k in ["spe", "atk", "mag", "spi"]:
+			var old: float = before[n].get(k, 0)
+			var d: float = a.get(k, 0) - old if k == "spe" else 100.0 * (a.get(k, 0) / old - 1.0) if old > 0 else 0.0
+			if d <= 0.01:
+				continue
+			var hit := {}
+			for m in may:
+				if m[1].has(k) and _fits(k, d, m[1][k], a[k]):
+					hit[m[0].strip_edges() + "|" + m[2]] = [m[0].strip_edges(), m[2]]
+			if hit.size() != 1:
+				continue
+			var id: String = hit.keys()[0]
+			if not tick.has(id):
+				tick[id] = {"name": hit[id][0], "by": hit[id][1], "k": {}, "who": []}
+			tick[id].k[k] = maxf(tick[id].k.get(k, 0.0), d)
+			if not tick[id].who.has(n):
+				tick[id].who.append(n)
+	var best := {}
+	for id in tick:
+		var e: Dictionary = tick[id]
+		if not origins.has(id):
+			origins[id] = {"name": e.name, "n": 0}
+		origins[id].n += e.who.size()
+		if best.is_empty() or e.who.size() > best.who.size():
+			best = e
+	if not best.is_empty():
+		fresh = best.merged({"at": now})
+
+func _kit(list: Dictionary, a: Dictionary) -> Dictionary:
+	var unit := str(a.get("unit", ""))
+	return list.get(unit, list.get(unit.left(unit.rfind(" ")) if unit.contains(" ") else unit, {}))
+
+# [bright, plain]: the bonus that just came, or the effects of the floor, the most common first, as many as fit
+func origin_note(floor_view: bool) -> Array:
+	if floor_view:
+		var all := origins.values()
+		all.sort_custom(func(a, b): return a.n > b.n)
+		var names := []
+		for f in all:
+			if not names.has(f.name):
+				if _wide(" · ".join(names + [f.name]), 15) > W - 24:
+					break
+				names.append(f.name)
+		return [" · ".join(names), ""]
+	var words := []
+	var values := {}
+	for k in fresh.k:
+		words.append(GAIN[k][0])
+		values[roundi(fresh.k[k])] = GAIN[k][2]
+	var v := "/".join(words)
+	if values.size() == 1:
+		v += " +%d%s" % [values.keys()[0], "%" if values.values()[0] else ""]
+	var alone: bool = fresh.who.size() == 1 and fresh.who[0] == fresh.by
+	return ["Party" if fresh.who.size() > 2 else ", ".join(fresh.who), " %s %s" % [fresh.name, v] + ("" if alone or fresh.by == "" else " by " + fresh.by)]
 
 # Six at most, those useful to this player first: the ATK of a mage and the MAG of a fighter come last
 func bonus(n: String) -> Array:
@@ -370,7 +482,7 @@ func _paint() -> void:
 	var all := short(sum / per)
 	_text(unit, W - 12 - _wide(unit, 14), 27, 14, dim)
 	_text(all, W - 18 - _wide(unit, 14) - _wide(all, 21), 27, 21, look.text)
-	_note(now, whole, rows)
+	_note(now, whole, rows, boosts)
 	for i in rows.size():
 		var r = rows[i]
 		var y := HEAD + i * ROW
@@ -425,7 +537,7 @@ func _paint() -> void:
 		_text(n, 56, y + 25, 19, ink)
 
 # Second line: the last big hit, the best one once the fight is over, else the kinds of damage of the party
-func _note(now: float, whole: bool, rows: Array) -> void:
+func _note(now: float, whole: bool, rows: Array, boosts: bool) -> void:
 	var x := 12.0
 	if not said.is_empty() and now - said.at < 4:
 		_text(said.text, x, 52, 15, look.text)
@@ -450,6 +562,13 @@ func _note(now: float, whole: bool, rows: Array) -> void:
 				x += _wide(tag[0], 13) + 12
 				_tag(tag[0], x, 38, 13, tag[1])
 				x += 6
+	elif not origins.is_empty() if boosts else not fresh.is_empty() and now - fresh.at < 3:
+		var w := origin_note(boosts)
+		_text(w[0], x, 52, 15, look.accent)
+		var t: String = w[1]
+		while t != "" and _wide(w[0] + t, 15) > W - 24:
+			t = t.left(-1)
+		_text(t, x + _wide(w[0], 15), 52, 15, look.text)
 	else:
 		var all := {}
 		var sum := 0.0

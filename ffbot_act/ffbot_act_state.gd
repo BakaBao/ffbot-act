@@ -72,6 +72,8 @@ func _process(delta: float) -> void:
 				s.actors[id].sub = {}
 				for k in a["sub"]:
 					s.actors[id].sub[str(k)] = _num(a["sub"][k])
+			if i < 100 and a.get("passives") is Array: # equipped materia, awakening and talent: where a bonus comes from
+				s.actors[id].passives = a["passives"].map(func(p): return str(p))
 	var text := JSON.stringify(s)
 	var acts = get_node_or_null("/root/FFBotActLog")
 	if acts == null:

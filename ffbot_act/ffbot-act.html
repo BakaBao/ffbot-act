@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- FFBot ACT 1.6: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
+<!-- FFBot ACT 1.7: damage meter overlay for FFBot, by BakaBaoTV (https://www.twitch.tv/bakabaotv, tips: https://ko-fi.com/bakabaotv).
 FFBot is a free game by Elbody: play it at https://elbody.itch.io/ffbot, support its developer at https://www.patreon.com/elbody -->
 <html lang="en"><head><meta charset="utf-8"><title>FFBot ACT</title>
 <style>
@@ -284,6 +284,7 @@ const GAIN={ spe:['SPD','--accent'], atk:['ATK','--phy',1], mag:['MAG','--mag',1
 let base=null, stat=new Map(), was=null
 function gainFrom(s,now){
   const on=!!s.battle_ongoing
+  if(was&&(was.stage!==s.stage||was.on!==on)) from=new Map(), fresh=null
   if(was&&was.stage!==s.stage) base=null
   if(on&&was&&(!was.on||was.stage!==s.stage)) base={ at:now, who:new Map() }
   was={ on, stage:s.stage }
@@ -295,13 +296,47 @@ function gainFrom(s,now){
     const b=base.who.get(a.name)||{}; for(const k in GAIN) if(v[k]!==undefined) b[k]=Math.min(b[k]??Infinity,v[k])
     base.who.set(a.name,b) }
 }
+const OWN={ Energetic:{ atk:5 }, Essence:{ mag:5 }, Guidance:{ spi:5 }, 'Ancient Lineage':{ spe:5 }, Honour:{ atk:10 }, Mystic:{ mag:10 }, Momentum:{ spe:4 }, 'Time Limit':{ spe:4 }, Rage:{ spe:3 },
+  Transform:{ atk:30, mag:30, spi:30 }, 'Angel Wing':{ atk:25 }, 'Duel Mastery':{ atk:5 }, 'Death Sentence':{ atk:15 }, Relentless:{ atk:7 }, 'Magic Tune':{ mag:7 }, 'Planet Song':{ spi:7 }, 'Astral Hit':{ mag:16 }, Battery:{ spi:10 } }
+const TURN=new Set(['Duel Mastery','Death Sentence','Relentless','Magic Tune','Planet Song','Astral Hit','Battery'])
+const HEALED=new Set(['Energetic','Essence','Guidance','Ancient Lineage'])
+const GIVE={ 'Unsung Hero':{ atk:9, mag:9 }, 'Twisted Hero':{ spi:10 }, 'Guardian Mog':{ mag:7 }, 'Planet Voice':{ spi:10 }, 'Primal Roar':{ atk:5, mag:5 }, 'Alexandria Gleam':{ atk:15 }, 'Talent Tifa':{ atk:10 } }
+const ALL=(n)=>({ atk:n, mag:n, spi:n }), AM=(n)=>({ atk:n, mag:n })
+const KITGIVE={ Esquie:{ 'Light Holder':AM(30) }, Pupu:{ 'Giv Elixir':ALL(5), 'Elixir Thanks':ALL(10) }, Shana:{ Cheer:{ atk:10 }, Concentrate:{ mag:10 }, "Wind's Blessing":{ spi:10 } }, Solanin:{ Tailwind:{ spe:5 } }, Metuba:{ SOTN:AM(30) },
+  Ashe:{ "Maelstrom's Bolt":AM(30) }, Ramza:{ Shout:{ spe:5 } }, Bartz:{ "Wind's Blessing":{ spi:10 } }, Eiko:{ Concentrate:{ mag:10 } }, Garnet:{ Cheer:{ atk:10 }, 'Cheer ':ALL(15) }, 'Cait Sith':{ 'Lucky Girl':AM(10) } }
+const KITOWN={ Galuf:{ Focus:{ atk:43 } }, Tifa:{ Focus:{ atk:10 } }, Palom:{ Bluff:{ mag:30 } }, Matoya:{ Charge:{ mag:10 } }, Fujin:{ Charge:{ mag:10 } }, Thancred:{ Bloodfest:{ atk:20 } }, Domino:{ 'Blasting Zone':{ atk:20 } }, Edea:{ 'Talent Edea':AM(15) },
+  Terra:{ Trance:{ mag:50 } }, Vivi:{ Trance:{ mag:50 } }, Amarant:{ Trance:{ atk:50 } }, Zidane:{ Trance:{ atk:30 } }, Eiko:{ Trance:{ spi:30 } }, Garnet:{ Trance:{ mag:30 } }, Vincent:{ Chaos:{ mag:50 } } }
+const kitOf=(o,u)=>o[u]||o[String(u).replace(/ \S+$/,'')]||{}
+let from=new Map(), fresh=null
+const fits=(k,d,e,up)=>e&&[1,2,3].some((j)=>k==='spe'?d===e*j||(up===80&&d<e*j&&j===1):Math.abs(d-100*(Math.pow(1+e/100,j)-1))<.04)
+function sources(s,was,now){
+  const al=s.actors||{}, who=new Map(); for(let i=1;i<=Math.min(11,s.playeramount||11);i++) if(al[i]&&al[i].name) who.set(al[i].name,al[i])
+  const has=(a,p)=>!!a&&(a.passives||[]).includes(p), giver=who.get(turn), jill=[...who.values()].some((a)=>has(a,'Talent Jill')), tick=new Map()
+  for(const [n,a] of who){ const w=was.get(n); if(!w) continue
+    for(const k of ['spe','atk','mag','spi']){ const d=k==='spe'?a[k]-w[k]:w[k]>0?100*(a[k]/w[k]-1):0; if(!(d>.01)) continue
+      const hit=new Map(), look=(name,o,by)=>{ if(fits(k,d,o[k],a[k])) hit.set(name.trim()+'|'+by,[name.trim(),by]) }
+      for(const p in OWN) if((has(a,p)||(p==='Energetic'&&jill))&&(!TURN.has(p)||turn===n)) look(p,OWN[p],HEALED.has(p)?turn||'':n)
+      if(turn===n) for(const [p,o] of Object.entries(kitOf(KITOWN,a.unit))) look(p,o,n)
+      if(giver){ for(const p in GIVE) if(has(giver,p)) look(p,GIVE[p],turn); for(const [p,o] of Object.entries(kitOf(KITGIVE,giver.unit))) look(p,o,turn) }
+      if(hit.size!==1) continue
+      const [[id,[name,by]]]=hit, e=tick.get(id)||{ name, by, k:{}, who:new Set() }; e.k[k]=Math.max(e.k[k]||0,d); e.who.add(n); tick.set(id,e) }
+  }
+  for(const [id,e] of tick){ const f=from.get(id)||{ name:e.name, by:e.by, k:new Set(), n:0 }; f.n+=e.who.size; for(const k in e.k) f.k.add(k); from.set(id,f) }
+  const best=[...tick.values()].sort((a,b)=>b.who.size-a.who.size)[0]; if(best) fresh={ ...best, who:[...best.who], at:now }
+}
+const gave=(k)=>[...k].map((x)=>GAIN[x][0]).join('/')
+function originNote(sum){
+  if(sum){ let left=34; return [...new Set([...from.values()].sort((a,b)=>b.n-a.n).map((f)=>f.name))].filter((x)=>(left-=x.length+3)>=0||(left=-1,false)).map((x)=>[x,'']) }
+  const e=fresh, w=e.who.length>2?'Party':e.who.join(', '), v=Object.entries(e.k), one=new Set(v.map(([,d])=>Math.round(d))).size===1
+  return [[w,` ${e.name} ${one?`${gave(Object.keys(e.k))} +${Math.round(v[0][1])}${GAIN[v[0][0]][2]?'%':''}`:gave(Object.keys(e.k))}`+(e.by&&!(e.who.length===1&&e.who[0]===e.by)?` by ${e.by}`:'')]]
+}
 function bonus(n){
   const b=base&&base.who.get(n), v=stat.get(n), w=run.who.get(n)||{}; if(!b||!v) return []
   const late=(k)=>k==='atk'?!w.p&&(w.m||w.heal):k==='mag'?w.p&&!w.m:k==='spi'?!w.heal&&(w.p||w.m):false
   return Object.keys(GAIN).map((k)=>[k,Math.round(GAIN[k][2]?b[k]>0?100*(v[k]/b[k]-1):0:v[k]-b[k])]).filter(([,d])=>d>0).sort((x,y)=>!!late(x[0])-!!late(y[0])).slice(0,6)
 }
 function state(s,now,counted,dotted){
-  gainFrom(s,now)
+  const stood=was&&was.on&&was.stage===s.stage?stat:null; gainFrom(s,now)
   const al=s.actors||{}, hp=s.hp||{}, same=prev&&s.battle_ongoing&&prev.stage===s.stage
   const live=prev&&prev.battle_ongoing&&prev.stage===s.stage&&(s.battle_ongoing||s.game_over_active), tick=(k,n=1)=>{ fight.tally.n[k]+=n; run.n[k]+=n }
   team=[]; const names={}, ko=new Set(), acting=[]
@@ -318,6 +353,7 @@ function state(s,now,counted,dotted){
   const shield={}; for(const k of ['100','101','102']) if(+k-100<s.enemyamount&&al[k]){ shield[k]=al[k].staggeramount; const d=live?prev.shield[k]-Math.max(0,shield[k]):0; if(d>0){ tick('chips',d); if(shield[k]<=0) tick('breaks') } }
   if(s.battle_ongoing) down=ko
   if(acting.length) turn=acting.length===1?acting[0]:null
+  if(stood&&s.battle_ongoing) sources(s,stood,now)
   if(same&&!dotted) dots(s,hp,now)
   if(prev&&prev.battle_ongoing&&!s.battle_ongoing) finish(now,s.game_over_active?'WIPE':'CLEAR')
   prev={ hp, names, shield, turns:s.turns, dots:s.dots, stage:s.stage, battle_ongoing:s.battle_ongoing }
@@ -444,13 +480,15 @@ function draw(now){
   $('party').innerHTML=hurtView?`${short(sumT)}<small>TAKEN</small>`:whole?`${short(sum)}<small>DMG</small>`:SUM?`${short(sum)}<small>DMG</small>`:`${short(sum/secs)}<small>DPS</small>`
   if(mini()) key(mix([...t.who.values()],t.dots))
   const star=!over&&!whole&&hot&&now-hot.at<HOT?hot:null
-  const team3=!mini()&&!over&&!star&&(whole||secs%15>=10)&&!hurtView?mix([...t.who.values()],t.dots):null
+  const lead=!over&&!whole&&!star&&!hurtView?gainView?from.size?originNote(true):null:fresh&&now-fresh.at<HOT?originNote():null:null
+  const team3=!mini()&&!over&&!star&&!lead&&(whole||secs%15>=10)&&!hurtView?mix([...t.who.values()],t.dots):null
   $('mix').hidden=!team3||whole; if(team3) $('mix').innerHTML=['p PHYS','m MAG','d DOT'].map((k,j)=>`<span><i class="${k[0]}"></i>${k.slice(2)} ${Math.round(100*team3[j])}%</span>`).join('')
-  $('graph').hidden=over||whole||!!star||!!team3; $('note').hidden=!(over||whole||star); $('act').classList.toggle('hl',!!star)
+  $('graph').hidden=over||whole||!!star||!!team3||!!lead; $('note').hidden=!(over||whole||star||lead); $('act').classList.toggle('hl',!!star)
   if(star){ if(star!==shownHot){ shownHot=star; const e=star.e, b=document.createElement('b'), put=(t,c='')=>{ const i=document.createElement('i'); i.textContent=t; i.className=c; $('note').append(i) }
     b.textContent=e.who; $('note').replaceChildren(b,` ${e.skill} ${short(e.total)}`); const ty=Object.entries(e.types||{}).sort((a,b)=>b[1]-a[1])[0], el=e.el||(window.FFEL?FFEL.EL[e.skill]:''); if(ty&&TYPE[ty[0]]) put(TYPE[ty[0]]+(el?' '+el.toUpperCase():''),'ty-'+ty[0]); if(e.lb) put('LB'); if(e.ko) put(e.ko>1?'KO x'+e.ko:'KO','ko'); if(star.best&&!e.ko&&!e.lb) put('BEST HIT') } }
   else shownHot=null
   if(over||whole){ const b=t.best; $('note').innerHTML=''; if(b&&!hurtView){ $('note').append(whole?'Best hit ':fight.result+' · '); const s=document.createElement('b'); s.textContent=`${b.who} ${b.skill} ${short(b.total)}`; $('note').append(s) } }
+  else if(lead){ $('note').replaceChildren(); lead.forEach(([a,t],i)=>{ const b=document.createElement('b'); b.textContent=a; $('note').append(i?' · ':'',b,t) }) }
   else if(!star&&!team3) graph(now)
 }
 const LABEL={ Burn:'Burn', Poison:'Poison', Freeze:'Freeze', paralysis:'Paralysis', petrify:'Petrify', sleep:'Sleep', haste:'Haste', stop:'Stop', oil:'Oil' }
@@ -491,7 +529,7 @@ function history(text,key,now,kept){
     if(r.fl===+floor){ if(fight.first===null) fight.first=r.at; if(!r.e.foe){ count(fight.tally,r.e,r.fl); if(r.e.kind!=='heal') fight.marks.push([r.at,r.e.total]) } }
   })
 }
-window.ACT={ bonus, totals, badge, marks, mix, feed, draw, snap, tiles, get report(){ return report }, history, pack, shares, get run(){ return run }, get fight(){ return fight }, get lastId(){ return lastId } }
+window.ACT={ bonus, get from(){ return from }, get fresh(){ return fresh }, originNote, totals, badge, marks, mix, feed, draw, snap, tiles, get report(){ return report }, history, pack, shares, get run(){ return run }, get fight(){ return fight }, get lastId(){ return lastId } }
 
 
 if(Q.has('demo')){
@@ -535,7 +573,7 @@ if(LOCAL){ // without OBS: dark background, a word while there is no fight, and 
 }
 { // a newer version on GitHub: one short line, 10 s in all after OBS starts, never during a fight. It only reads a version number.
   // To turn it off (then nothing is asked), add this to custom.css: #new{display:none}
-  const MINE='1.6', box=document.getElementById('new'), act=document.getElementById('act')
+  const MINE='1.7', box=document.getElementById('new'), act=document.getElementById('act')
   const newer=(a,b)=>{ const [x,y]=a.split('.'), [u,v]=b.split('.'); return x-u||y-v }
   const quiet=()=>act.hidden||!!ACT.report||!ACT.fight||ACT.fight.end!==null
   const check=async()=>{
